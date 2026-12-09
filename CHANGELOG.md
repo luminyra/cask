@@ -2,8 +2,9 @@
 
 ## [Unreleased]
 
-Planned versions are `v0.1.0` for cask, `mysql/v0.1.0` for the MySQL
-classifier module and `caskvet/v0.1.0` for the analyzer module.
+## [0.1.0] - 2026-12-09
+
+Released as `v0.1.0`, `mysql/v0.1.0` and `caskvet/v0.1.0`.
 
 ### Added
 
