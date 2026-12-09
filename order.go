@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"maps"
+	"slices"
 	"strings"
 )
 
@@ -26,59 +28,74 @@ func (Ordering) findOption() {}
 func (Ordering) fragment()   {}
 
 // Order parses spec, a comma-separated list of keys with "-" for descending
-// order, such as "-created_at,name". Each allowed entry is a key, which is
-// also the column, or "key=expression" for SQL. An empty spec requests no
+// order, such as "-created_at,name". Each key is also the column it sorts
+// by; map keys to other expressions with Sorts. An empty spec requests no
 // order: Table methods then sort by primary key. Supply a default with
 // cmp.Or(spec, "-created_at"). An invalid ordering fails the call that
-// receives it.
-func Order(spec string, allowed ...string) Ordering {
-	order, err := OrderBy(spec, allowed...)
-	order.err = err
-	return order
+// receives it; check it earlier with Err.
+func Order(spec string, keys ...string) Ordering {
+	return parseOrder(spec, keys, func(key string) (string, bool) {
+		return key, slices.Contains(keys, key)
+	})
 }
 
-// OrderBy is Order that reports an invalid spec at once.
-func OrderBy(spec string, allowed ...string) (Ordering, error) {
-	bad := func(reason string) (Ordering, error) {
-		err := wrap("order", "", classify(ErrBadOrder, fmt.Errorf("%s, allowed values: %s", reason, strings.Join(allowed, ", "))))
-		return Ordering{err: err}, err
+// Sorts maps the keys a client may sort by to SQL expressions, for keys
+// that differ from their columns. Declare it once and parse each request
+// with Order:
+//
+//	var bookSorts = cask.Sorts{"title": "b.title", "author": "a.name"}
+//	order := bookSorts.Order(cmp.Or(req.Sort, "title"))
+//
+// Expressions are trusted SQL. With Table methods each must name a column
+// of the table.
+type Sorts map[string]string
+
+// Order is the package-level Order with the keys of s.
+func (s Sorts) Order(spec string) Ordering {
+	keys := slices.Sorted(maps.Keys(s))
+	return parseOrder(spec, keys, func(key string) (string, bool) {
+		expression, ok := s[key]
+		return strings.TrimSpace(expression), ok
+	})
+}
+
+func parseOrder(spec string, keys []string, lookup func(string) (string, bool)) Ordering {
+	bad := func(reason string) Ordering {
+		return Ordering{err: wrap("order", "", classify(ErrBadOrder, fmt.Errorf("%s, allowed keys: %s", reason, strings.Join(keys, ", "))))}
 	}
-	if len(allowed) == 0 {
-		return bad("no allowed values")
+	if len(keys) == 0 {
+		return bad("no allowed keys")
 	}
-	expressions := make(map[string]string, len(allowed))
-	for _, entry := range allowed {
-		key, expression, defined := strings.Cut(entry, "=")
-		key = strings.TrimSpace(key)
-		if key == "" || strings.ContainsAny(key, "=,") || key[0] == '-' {
-			return bad(fmt.Sprintf("invalid allowed key %q: allowed keys have no direction, put the default in spec", entry))
+	for _, key := range keys {
+		if key == "" || key[0] == '-' || strings.ContainsAny(key, ",= \t\n") {
+			return bad(fmt.Sprintf("invalid key %q: a key has no direction, comma or spaces; map a key to an expression with Sorts", key))
 		}
-		if !defined {
-			expression = key
+		if expression, _ := lookup(key); expression == "" {
+			return bad(fmt.Sprintf("empty expression for key %q", key))
 		}
-		expression = strings.TrimSpace(expression)
-		if _, duplicate := expressions[key]; duplicate || expression == "" {
-			return bad("duplicate key or empty allowed expression")
-		}
-		expressions[key] = expression
 	}
 	var order Ordering
 	if strings.TrimSpace(spec) == "" {
-		return order, nil
+		return order
 	}
 	seen := make(map[string]bool)
 	for term := range strings.SplitSeq(spec, ",") {
 		key, desc := strings.CutPrefix(strings.TrimSpace(term), "-")
 		key = strings.TrimSpace(key)
-		expression, ok := expressions[key]
+		expression, ok := lookup(key)
 		if !ok || seen[key] {
 			return bad(fmt.Sprintf("unknown or repeated key %q", key))
 		}
 		seen[key] = true
 		order.terms = append(order.terms, orderTerm{expression, desc})
 	}
-	return order, nil
+	return order
 }
+
+// Err reports an invalid ordering, which wraps ErrBadOrder. It is only
+// needed to reject a request before querying: the call that receives the
+// Ordering fails with the same error.
+func (o Ordering) Err() error { return o.err }
 
 func (o Ordering) appendSQL(b *statementBuilder) error {
 	if o.err != nil {

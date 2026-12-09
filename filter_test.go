@@ -134,7 +134,7 @@ func TestFilters(t *testing.T) {
 		ID int `db:"p.id"`
 	}{2}
 	if name, err := db.Get[string](ctx, "SELECT p.name FROM products p WHERE @where ORDER BY @order",
-		Args{"where": Where(filter), "order": Order("name", "name=p.name")}); err != nil || name != "Book" {
+		Args{"where": Where(filter), "order": Sorts{"name": " p.name "}.Order("name")}); err != nil || name != "Book" {
 		t.Fatal(name, err)
 	}
 	if _, err := db.Get[string](ctx, "SELECT name FROM products ORDER BY @order", Args{"order": Order("", "name")}); !errors.Is(err, ErrBadOrder) {
@@ -219,17 +219,28 @@ func TestOrderAndLocks(t *testing.T) {
 		allowed []string
 	}{
 		{"unknown", []string{"id"}}, {"id,-id", []string{"id"}}, {"", nil}, {"", []string{"-"}},
-		{"", []string{"invalid,key"}}, {"", []string{"key="}}, {"", []string{"id", "id"}}, {"name,", []string{"name"}},
-		{"-id", []string{"-id"}},
+		{"", []string{"invalid,key"}}, {"", []string{"key="}}, {"", []string{"created=created_at"}}, {"", []string{"a b"}},
+		{"name,", []string{"name"}}, {"-id", []string{"-id"}},
 	} {
-		if _, err := OrderBy(test.spec, test.allowed...); !errors.Is(err, ErrBadOrder) {
+		if err := Order(test.spec, test.allowed...).Err(); !errors.Is(err, ErrBadOrder) {
 			t.Error(test, err)
 		}
 		if _, err := tbl.Find(ctx, nil, Order(test.spec, test.allowed...)); !errors.Is(err, ErrBadOrder) {
 			t.Error(test, err)
 		}
 	}
-	for _, opt := range []FindOption{Order("bad", "bad"), Order("a,b", "a=id", "b=ID"), Offset(-1), Limit(-1), nil, SkipLocked()} {
+	for _, sorts := range []Sorts{nil, {"-rank": "rank"}, {"rank": " "}, {"rank,id": "rank"}} {
+		if err := sorts.Order("rank").Err(); !errors.Is(err, ErrBadOrder) {
+			t.Error(sorts, err)
+		}
+	}
+	if err := (Sorts{"top": "rank", "id": "id"}).Order("missing").Err(); err == nil || !strings.Contains(err.Error(), "allowed keys: id, top") {
+		t.Error("sorted keys in message:", err)
+	}
+	if got, err := tbl.First(ctx, nil, Sorts{"top": "rank"}.Order("-top")); err != nil || got.ID != 1 {
+		t.Error("aliased key:", got, err)
+	}
+	for _, opt := range []FindOption{Order("bad", "bad"), Sorts{"a": "id", "b": "ID"}.Order("a,b"), Offset(-1), Limit(-1), nil, SkipLocked()} {
 		if _, err := tbl.Find(ctx, nil, opt); !errors.Is(err, ErrBadOrder) && !errors.Is(err, ErrInvalid) {
 			t.Error(err)
 		}
@@ -265,7 +276,7 @@ func TestOrderAndLocks(t *testing.T) {
 			t.Fatal(got, err)
 		}
 	}
-	if _, err := OrderBy("", "rank"); err != nil {
+	if err := Order("", "rank").Err(); err != nil {
 		t.Fatal(err)
 	}
 	for row, err := range tbl.All(ctx, nil, Order("rank", "rank")) {
