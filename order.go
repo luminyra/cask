@@ -131,7 +131,8 @@ func Limit(n int) FindOption { return findParam{kind: limitOption, n: n} }
 // Offset skips rows. It cannot be combined with After.
 func Offset(n int) FindOption { return findParam{kind: offsetOption, n: n} }
 
-// After continues from a cursor returned in Page.Next.
+// After continues from a cursor returned in Page.Next. An empty cursor
+// starts at the first page, so a request's cursor can be passed unchanged.
 func After(cursor string) FindOption { return findParam{kind: afterOption, cursor: cursor} }
 
 // ForUpdate locks the selected rows until the transaction ends.
@@ -173,7 +174,7 @@ func selectOptions(opts []FindOption) (selection, error) {
 					s.offset, s.hasOffset = v.n, true
 				}
 			case afterOption:
-				s.cursor, s.hasAfter = v.cursor, true
+				s.cursor, s.hasAfter = v.cursor, v.cursor != ""
 			case lockOption:
 				s.lock = true
 			case skipOption:
