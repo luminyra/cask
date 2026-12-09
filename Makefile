@@ -5,7 +5,7 @@ MODULES := . mysql
 export GOWORK := off
 
 .DEFAULT_GOAL := help
-.PHONY: help fmt fmt-check tidy vet fix test cover examples check vuln integration bench
+.PHONY: help fmt fmt-check tidy vet fix test cover examples check vuln integration bench bench-pg
 
 help: ## List targets
 	@awk 'BEGIN { FS = ":.*## " } /^[a-z-]+:.*## / { printf "  %-12s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -55,6 +55,9 @@ check: fmt-check tidy vet cover examples ## Run the repository checks
 
 bench: ## Benchmark the core package
 	$(GO) test -run='^$$' -bench=. -benchmem -count=$(COUNT) .
+
+bench-pg: ## Benchmark against handwritten SQL on a disposable PostgreSQL server
+	GO="$(GO)" COUNT="$(COUNT)" ./bench-pg.sh
 
 integration: ## Run the SQLite, PostgreSQL and MySQL contracts
 	GO="$(GO)" ./integration.sh
