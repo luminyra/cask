@@ -16,7 +16,7 @@ import (
 )
 
 func TestIntegrationSQLite(t *testing.T) {
-	pool := contract.OpenDSN(t, "sqlite", "file:"+filepath.Join(t.TempDir(), "test.sqlite")+"?_pragma=busy_timeout(5000)")
+	pool := contract.OpenDSN(t, "sqlite", "file:"+filepath.Join(t.TempDir(), "test.sqlite")+"?_pragma=busy_timeout(5000)&_time_format=sqlite")
 	contract.Run(t, cask.Config{Dialect: cask.SQLite}, pool)
 	t.Run("replicas", func(t *testing.T) {
 		contract.Replicas(t, cask.SQLite, func(t *testing.T) *sql.DB {

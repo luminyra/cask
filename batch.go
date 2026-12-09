@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"time"
 )
 
 // UpsertOption adjusts Upsert and UpsertAll.
@@ -342,7 +343,14 @@ func (t *Table[T]) writeBatch(ctx context.Context, op string, batch []T, upsert 
 }
 
 func (t *Table[T]) batchKey(row reflect.Value, key []int) (string, error) {
-	bytes, err := json.Marshal(t.values(nil, row, key))
+	values := t.values(nil, row, key)
+	for i, value := range values {
+		// Databases return stored times in their own zone and precision.
+		if at, ok := value.(time.Time); ok {
+			values[i] = at.UTC().Truncate(time.Microsecond)
+		}
+	}
+	bytes, err := json.Marshal(values)
 	return string(bytes), err
 }
 

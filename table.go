@@ -485,12 +485,16 @@ func (t *Table[T]) Update(ctx context.Context, row *T, fields ...any) error {
 			}
 		}
 	}
-	if errors.Is(err, ErrNotFound) && t.version >= 0 {
-		if readErr := t.loadFields(ctx, op, v, t.pk, nil); readErr == nil {
-			return wrap(op, t.name, ErrStale)
-		} else {
+	// No matched row means a stale version or a missing row. MySQL also
+	// reports no affected row when the values did not change.
+	if errors.Is(err, ErrNotFound) && (t.version >= 0 || t.db.dialect.engine == mysql) {
+		if readErr := t.loadFields(ctx, op, v, t.pk, nil); readErr != nil {
 			return readErr
 		}
+		if t.version >= 0 {
+			return wrap(op, t.name, ErrStale)
+		}
+		err = nil
 	}
 	if err == nil {
 		*row = copy

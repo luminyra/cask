@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"reflect"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -258,5 +259,44 @@ func TestMySQLGeneratedRows(t *testing.T) {
 	}
 	if err := users.Delete(ctx, 9); !errors.Is(err, failure) {
 		t.Fatal(err)
+	}
+}
+
+func TestMySQLUnchangedUpdate(t *testing.T) {
+	db := scriptDB(t, Config{Dialect: MySQL(nil)},
+		driverStep{prefix: "UPDATE", result: driver.RowsAffected(0)},
+		driverStep{prefix: "SELECT 1", rows: oneDriverRow(int64(1))},
+		driverStep{prefix: "UPDATE", result: driver.RowsAffected(0)},
+		driverStep{prefix: "SELECT 1", rows: &scriptRows{names: []string{"1"}}},
+	)
+	type plain struct {
+		ID   int `db:",pk"`
+		Body string
+	}
+	table := db.Table[plain]("notes")
+	if err := table.Update(t.Context(), &plain{ID: 1, Body: "same"}); err != nil {
+		t.Fatalf("unchanged row: %v", err)
+	}
+	if err := table.Update(t.Context(), &plain{ID: 2, Body: "same"}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("missing row: %v", err)
+	}
+}
+
+func TestBatchKeyNormalizesTimes(t *testing.T) {
+	db := scriptDB(t, Config{Dialect: Postgres})
+	type sample struct {
+		Device string    `db:",pk"`
+		At     time.Time `db:",pk"`
+	}
+	table := db.Table[sample]("samples")
+	at := time.Date(2026, 12, 9, 12, 0, 0, 123456789, time.UTC)
+	sent := sample{"a", at}
+	stored := sample{"a", at.Truncate(time.Microsecond).In(time.FixedZone("UTC+8", 8*60*60))}
+	want, err := table.batchKey(reflect.ValueOf(sent), table.pk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := table.batchKey(reflect.ValueOf(stored), table.pk); err != nil || got != want {
+		t.Fatalf("stored key %s, %v; want %s", got, err, want)
 	}
 }

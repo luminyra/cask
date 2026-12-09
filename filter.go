@@ -275,7 +275,8 @@ func (t *Table[T]) Exists(ctx context.Context, filter any) (bool, error) {
 	return readOne[bool](t.db, ctx, t.stmt("exists", b.String()), b.values, false)
 }
 
-// UpdateWhere sets columns on matching rows and returns how many changed.
+// UpdateWhere sets columns on matching rows and returns the affected row
+// count. MySQL counts only changed rows unless the DSN sets clientFoundRows.
 // A filter with no active condition fails with ErrEmptyFilter.
 func (t *Table[T]) UpdateWhere(ctx context.Context, filter any, set Args) (int64, error) {
 	const op = "update_where"

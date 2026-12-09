@@ -53,6 +53,10 @@ func check(err error) {
 
 Use `cask.Postgres` with a PostgreSQL driver. For MySQL, use the dialect from
 `github.com/luminyra/cask/mysql` to classify duplicate-key errors and deadlocks.
+With modernc.org/sqlite, add `_time_format=sqlite` to the DSN so that times
+outside UTC can be read back. MySQL counts changed rows, so `UpdateWhere`
+skips rows that already hold the new values unless the DSN sets
+`clientFoundRows=true`.
 
 ## Behavior
 
