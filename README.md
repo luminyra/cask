@@ -63,10 +63,13 @@ skips rows that already hold the new values unless the DSN sets
 - Queries bind named values and require every mapped field to have a column.
   A pointer to a nested joined row stays nil when all of its columns are NULL.
   Use a finite projection struct for recursive models.
-- Transactions are carried by context. Pass the callback context through
-  every call so it uses the transaction. Serialization failures and deadlocks
-  can retry the entire callback. Schedule external effects with `AfterCommit`
-  or stage messages in dove/outbox with `TxOf`.
+- Transactions are carried by context. Name the callback parameter `ctx` so
+  it shadows the outer context: a call given the outer context runs outside
+  the transaction. Run `go tool caskvet ./...` to report such calls, after
+  `go get -tool github.com/luminyra/cask/caskvet/cmd/caskvet`.
+  Serialization failures and deadlocks can retry the entire callback.
+  Schedule external effects with `AfterCommit` or stage messages in
+  dove/outbox with `TxOf`.
 - Read replicas are opt-in per context. A transaction always stays on the
   primary. Register `DB.Ping` as a readiness check for every configured pool.
 - Use `Table.Update` with a version column for optimistic locking. Upserts
@@ -122,7 +125,7 @@ which accounts for most of its difference.
 
 ## Development
 
-Run `make check` to verify the core and MySQL modules. Run
+Run `make check` to verify the core, MySQL and caskvet modules. Run
 `make integration` to test SQLite and disposable PostgreSQL 16 and
 MySQL 8.4 containers. In the Luminyra workspace the integration target
 also runs a dove/outbox transaction contract on each database. Run

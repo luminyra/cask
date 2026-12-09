@@ -1,7 +1,7 @@
 GO ?= go
 COVER_MIN ?= 95
 COUNT ?= 10
-MODULES := . mysql
+MODULES := . mysql caskvet
 export GOWORK := off
 
 .DEFAULT_GOAL := help
