@@ -264,6 +264,54 @@ func Run(t *testing.T, cfg cask.Config, pool *sql.DB) {
 			t.Fatalf("stored rows = %d, %v", n, err)
 		}
 	})
+	t.Run("unchanged-update", func(t *testing.T) {
+		exec(t, db, "DROP TABLE IF EXISTS cask_plain")
+		exec(t, db, "CREATE TABLE cask_plain (id INTEGER PRIMARY KEY, body VARCHAR(128) NOT NULL)")
+		type plain struct {
+			ID   int `db:",pk"`
+			Body string
+		}
+		table := db.Table[plain]("cask_plain")
+		r := plain{ID: 1, Body: "same"}
+		if err := table.Insert(t.Context(), &r); err != nil {
+			t.Fatal(err)
+		}
+		// MySQL counts changed rows by default, so this update affects none.
+		if err := table.Update(t.Context(), &r); err != nil {
+			t.Fatalf("unchanged update: %v", err)
+		}
+		if err := table.Update(t.Context(), &plain{ID: 2, Body: "same"}); !errors.Is(err, cask.ErrNotFound) {
+			t.Fatalf("missing update: %v", err)
+		}
+	})
+	t.Run("time-keys", func(t *testing.T) {
+		exec(t, db, "DROP TABLE IF EXISTS cask_samples")
+		typeName := "DATETIME"
+		switch system {
+		case "postgresql":
+			typeName = "TIMESTAMPTZ"
+		case "mysql":
+			typeName = "DATETIME(6)"
+		}
+		exec(t, db, fmt.Sprintf("CREATE TABLE cask_samples (device VARCHAR(32) NOT NULL, at %s NOT NULL, value INTEGER NOT NULL, created %s NOT NULL, PRIMARY KEY (device, at))", typeName, typeName))
+		type sample struct {
+			Device  string    `db:",pk"`
+			At      time.Time `db:",pk"`
+			Value   int
+			Created time.Time `db:",created"`
+		}
+		table := db.Table[sample]("cask_samples")
+		zone := time.FixedZone("UTC+8", 8*60*60)
+		at := time.Date(2026, 12, 9, 12, 0, 0, 123456789, time.UTC)
+		rows := []sample{{Device: "utc", At: at, Value: 1}, {Device: "zone", At: at.In(zone), Value: 2}}
+		if err := table.UpsertAll(t.Context(), rows); err != nil || rows[0].Created.IsZero() {
+			t.Fatalf("insert = %+v, %v", rows, err)
+		}
+		rows[1].Value = 3
+		if err := table.UpsertAll(t.Context(), rows); err != nil {
+			t.Fatalf("update = %+v, %v", rows, err)
+		}
+	})
 	t.Run("concurrent-migrations", func(t *testing.T) {
 		exec(t, db, "DROP TABLE IF EXISTS cask_migrations")
 		exec(t, db, "DROP TABLE IF EXISTS cask_migration_marks")
