@@ -5,6 +5,7 @@ import (
 	"database/sql/driver"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -17,6 +18,7 @@ type condition struct {
 	column    string
 	operator  string
 	useOption bool
+	omitZero  bool
 }
 
 type filterPlan struct {
@@ -28,43 +30,50 @@ type whereFragment struct{ filter any }
 
 func (whereFragment) fragment() {}
 
-// Where turns a filter struct into a condition. With no active condition
-// it expands to an always-true condition.
+// Where turns a filter struct or Args into a condition. Column names may
+// be qualified, such as "u.status". With no active condition it expands to
+// an always-true condition.
 func Where(filter any) Fragment { return whereFragment{filter} }
 
 func (w whereFragment) appendSQL(b *statementBuilder) error {
-	v, err := filterValue(w.filter)
-	if err != nil {
-		return err
-	}
-	start, n := b.Len(), len(b.values)
-	if v.IsValid() {
-		p := compileFilter(v.Type(), func(name string) (string, error) {
-			for part := range strings.SplitSeq(name, ".") {
-				if !identifier(part) {
-					return "", fmt.Errorf("invalid column %q", name)
-				}
+	column := func(name string) (string, error) {
+		for part := range strings.SplitSeq(name, ".") {
+			if !identifier(part) {
+				return "", fmt.Errorf("invalid column %q", name)
 			}
-			return b.dialect.qualified(name), nil
-		})
-		if p.err != nil {
-			return p.err
 		}
-		tmp := statementBuilder{dialect: b.dialect, values: b.values}
-		count, err := p.append(&tmp, v, "")
+		return b.dialect.qualified(name), nil
+	}
+	tmp := statementBuilder{dialect: b.dialect, values: b.values}
+	var count int
+	if args, ok := w.filter.(Args); ok {
+		var err error
+		if count, err = appendArgsFilter(&tmp, args, "", column); err != nil {
+			return err
+		}
+	} else {
+		v, err := filterValue(w.filter)
 		if err != nil {
 			return err
 		}
-		if count != 0 {
-			b.WriteByte('(')
-			b.WriteString(tmp.String())
-			b.WriteByte(')')
-			b.values = tmp.values
+		if v.IsValid() {
+			p := compileFilter(v.Type(), column)
+			if p.err != nil {
+				return p.err
+			}
+			if count, err = p.append(&tmp, v, ""); err != nil {
+				return err
+			}
 		}
 	}
-	if b.Len() == start && len(b.values) == n {
+	if count == 0 {
 		b.WriteString(b.dialect.trueSQL())
+		return nil
 	}
+	b.WriteByte('(')
+	b.WriteString(tmp.String())
+	b.WriteByte(')')
+	b.values = tmp.values
 	return nil
 }
 
@@ -75,13 +84,87 @@ func (d Dialect) trueSQL() string {
 	return "1=1"
 }
 
+func (d Dialect) falseSQL() string {
+	if d.engine == postgres {
+		return "FALSE"
+	}
+	return "1=0"
+}
+
+// appendArgsFilter writes one equality condition per key in key order. A
+// nil value or empty option matches NULL, a slice matches any of its
+// elements, and an empty slice matches no row.
+func appendArgsFilter(b *statementBuilder, args Args, prefix string, column func(string) (string, error)) (int, error) {
+	for i, name := range slices.Sorted(maps.Keys(args)) {
+		col, err := column(name)
+		if err != nil {
+			return 0, classify(ErrInvalid, err)
+		}
+		value := args[name]
+		if _, ok := value.(Fragment); ok {
+			return 0, classify(ErrInvalid, fmt.Errorf("filter value for %q is a SQL fragment", name))
+		}
+		if i == 0 {
+			b.WriteString(prefix)
+		} else {
+			b.WriteString(" AND ")
+		}
+		if nullValue(value) {
+			b.WriteString(col + " IS NULL")
+			continue
+		}
+		list := expandValue(value)
+		switch {
+		case !list.IsValid():
+			b.WriteString(col + " = ")
+			b.bind(value)
+		case list.Len() == 0:
+			b.WriteString(b.dialect.falseSQL())
+		default:
+			b.WriteString(col + " IN (")
+			for j := range list.Len() {
+				if j != 0 {
+					b.WriteString(", ")
+				}
+				b.bind(list.Index(j).Interface())
+			}
+			b.WriteByte(')')
+		}
+	}
+	return len(args), nil
+}
+
+func nullValue(value any) bool {
+	if option, ok := value.(interface{ IsNone() bool }); ok {
+		return option.IsNone()
+	}
+	v := reflect.ValueOf(value)
+	return !v.IsValid() || v.Kind() == reflect.Pointer && v.IsNil()
+}
+
+type zeroer interface{ IsZero() bool }
+
+var zeroerType = reflect.TypeFor[zeroer]()
+
+// isZero follows encoding/json's omitzero: an IsZero method wins over the
+// zero value of the type.
+func isZero(v reflect.Value) bool {
+	if v.Kind() == reflect.Pointer && v.IsNil() {
+		return true
+	}
+	if v.Type().Implements(zeroerType) {
+		return v.Interface().(zeroer).IsZero()
+	}
+	return v.IsZero()
+}
+
 func filterValue(filter any) (reflect.Value, error) {
 	v := reflect.ValueOf(filter)
 	for v.Kind() == reflect.Pointer {
 		v = v.Elem()
 	}
 	if v.IsValid() && (v.Kind() != reflect.Struct || isScalar(v.Type())) {
-		return reflect.Value{}, classify(ErrInvalid, fmt.Errorf("filter must be a struct, got %T", filter))
+		return reflect.Value{}, classify(ErrInvalid, fmt.Errorf("filter must be a struct, Args or nil, got %T", filter))
 	}
 	return v, nil
 }
@@ -98,11 +181,21 @@ func compileFilter(typ reflect.Type, column func(string) (string, error)) filter
 	var p filterPlan
 	p.err = walkFields(typ, nil, func(f reflect.StructField, name string, tags []string, path []int) error {
 		where := typ.Name() + "." + f.Name
-		op := "eq"
-		switch len(tags) {
+		op, omitZero := "eq", false
+		operators := tags[:0:0]
+		for _, tag := range tags {
+			if tag != "omitzero" {
+				operators = append(operators, tag)
+			} else if omitZero {
+				return classify(ErrInvalid, fmt.Errorf("%s: duplicate omitzero", where))
+			} else {
+				omitZero = true
+			}
+		}
+		switch len(operators) {
 		case 0:
 		case 1:
-			op = tags[0]
+			op = operators[0]
 		default:
 			return classify(ErrInvalid, fmt.Errorf("%s: expected one filter operator", where))
 		}
@@ -135,27 +228,32 @@ func compileFilter(typ reflect.Type, column func(string) (string, error)) filter
 		default:
 			return classify(ErrInvalid, fmt.Errorf("%s: unknown filter operator %q", where, op))
 		}
-		p.conditions = append(p.conditions, condition{path, col, op, isOption})
+		p.conditions = append(p.conditions, condition{path, col, op, isOption, omitZero})
 		return nil
 	})
 	return p
 }
 
+func (t *Table[T]) column(name string) (string, error) {
+	index, ok := t.byName[asciiLower(name)]
+	if !ok {
+		return "", fmt.Errorf("table %s has no column %q", t.name, name)
+	}
+	return t.columns[index].sql, nil
+}
+
+// filter appends the conditions of a filter struct, Args or nil.
 func (t *Table[T]) filter(b *statementBuilder, filter any, prefix string) (int, error) {
+	if args, ok := filter.(Args); ok {
+		return appendArgsFilter(b, args, prefix, t.column)
+	}
 	v, err := filterValue(filter)
 	if err != nil || !v.IsValid() {
 		return 0, err
 	}
 	cached, ok := t.filters.Load(v.Type())
 	if !ok {
-		p := compileFilter(v.Type(), func(name string) (string, error) {
-			index, ok := t.byName[asciiLower(name)]
-			if !ok {
-				return "", fmt.Errorf("table %s has no column %q", t.name, name)
-			}
-			return t.columns[index].sql, nil
-		})
-		cached, _ = t.filters.LoadOrStore(v.Type(), p)
+		cached, _ = t.filters.LoadOrStore(v.Type(), compileFilter(v.Type(), t.column))
 	}
 	p := cached.(filterPlan)
 	if p.err != nil {
@@ -168,6 +266,9 @@ func (p filterPlan) append(b *statementBuilder, v reflect.Value, prefix string) 
 	count := 0
 	for _, c := range p.conditions {
 		value := v.FieldByIndex(c.path)
+		if c.omitZero && isZero(value) {
+			continue
+		}
 		for value.Kind() == reflect.Pointer && !value.IsNil() {
 			value = value.Elem()
 		}

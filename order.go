@@ -25,8 +25,12 @@ type Ordering struct {
 func (Ordering) findOption() {}
 func (Ordering) fragment()   {}
 
-// Order parses a comma-separated list of allowed keys, with "-" for
-// descending order. An invalid ordering fails the call that receives it.
+// Order parses spec, a comma-separated list of keys with "-" for descending
+// order, such as "-created_at,name". Each allowed entry is a key, which is
+// also the column, or "key=expression" for SQL. An empty spec requests no
+// order: Table methods then sort by primary key. Supply a default with
+// cmp.Or(spec, "-created_at"). An invalid ordering fails the call that
+// receives it.
 func Order(spec string, allowed ...string) Ordering {
 	order, err := OrderBy(spec, allowed...)
 	order.err = err
@@ -43,17 +47,11 @@ func OrderBy(spec string, allowed ...string) (Ordering, error) {
 		return bad("no allowed values")
 	}
 	expressions := make(map[string]string, len(allowed))
-	var first string
-	for i, entry := range allowed {
+	for _, entry := range allowed {
 		key, expression, defined := strings.Cut(entry, "=")
 		key = strings.TrimSpace(key)
-		if i == 0 {
-			first = key
-		}
-		key, _ = strings.CutPrefix(key, "-")
-		key = strings.TrimSpace(key)
 		if key == "" || strings.ContainsAny(key, "=,") || key[0] == '-' {
-			return bad("invalid allowed key")
+			return bad(fmt.Sprintf("invalid allowed key %q: allowed keys have no direction, put the default in spec", entry))
 		}
 		if !defined {
 			expression = key
@@ -64,10 +62,10 @@ func OrderBy(spec string, allowed ...string) (Ordering, error) {
 		}
 		expressions[key] = expression
 	}
-	if strings.TrimSpace(spec) == "" {
-		spec = first
-	}
 	var order Ordering
+	if strings.TrimSpace(spec) == "" {
+		return order, nil
+	}
 	seen := make(map[string]bool)
 	for term := range strings.SplitSeq(spec, ",") {
 		key, desc := strings.CutPrefix(strings.TrimSpace(term), "-")
@@ -87,7 +85,7 @@ func (o Ordering) appendSQL(b *statementBuilder) error {
 		return o.err
 	}
 	if len(o.terms) == 0 {
-		return ErrBadOrder
+		return classify(ErrBadOrder, errors.New("empty ordering in SQL, supply a default spec with cmp.Or"))
 	}
 	for i, term := range o.terms {
 		if i != 0 {
@@ -157,9 +155,6 @@ func selectOptions(opts []FindOption) (selection, error) {
 		case Ordering:
 			if v.err != nil {
 				return s, v.err
-			}
-			if len(v.terms) == 0 {
-				return s, ErrBadOrder
 			}
 			s.order = v
 		case findParam:
@@ -282,7 +277,8 @@ func (t *Table[T]) findSQL(ctx context.Context, filter any, opts []FindOption, f
 	return t.selectionSQL(ctx, filter, s, order)
 }
 
-// Find returns the rows matching filter. A nil filter matches every row.
+// Find returns the rows matching filter. The filter is a filter struct,
+// Args of column values compared for equality, or nil for every row.
 func (t *Table[T]) Find(ctx context.Context, filter any, opts ...FindOption) ([]T, error) {
 	query, args, err := t.findSQL(ctx, filter, opts, false)
 	if err != nil {
