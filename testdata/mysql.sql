@@ -1,0 +1,5 @@
+INSERT INTO `users` (`id`, `tenant_id`, `name`, `email`, `status`, `phone`, `profile`, `version`, `created_at`, `updated_at`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+UPDATE `users` SET `name` = ?, `updated_at` = ?, `version` = `version` + 1 WHERE `id` = ? AND `version` = ?
+INSERT INTO `users` (`id`, `tenant_id`, `name`, `email`, `status`, `phone`, `profile`, `version`, `created_at`, `updated_at`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) AS new ON DUPLICATE KEY UPDATE `tenant_id` = new.`tenant_id`, `name` = new.`name`, `status` = new.`status`, `phone` = new.`phone`, `profile` = new.`profile`, `updated_at` = new.`updated_at`, `version` = `users`.`version` + 1
+SELECT `id`, `tenant_id`, `name`, `email`, `status`, `phone`, `profile`, `version`, `created_at`, `updated_at` FROM `users` WHERE `tenant_id` = ? AND `status` = ? AND LOWER(`name`) LIKE LOWER(?) ESCAPE '\\' ORDER BY `created_at` DESC, `id` ASC LIMIT ?
+SELECT `id`, `tenant_id`, `name`, `email`, `status`, `phone`, `profile`, `version`, `created_at`, `updated_at` FROM `users` WHERE `tenant_id` = ? AND ((`created_at` < ?) OR (`created_at` = ? AND `id` > ?)) ORDER BY `created_at` DESC, `id` ASC LIMIT ?

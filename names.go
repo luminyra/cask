@@ -1,0 +1,96 @@
+package cask
+
+import (
+	"fmt"
+	"reflect"
+	"strings"
+	"unicode"
+)
+
+func snakeCase(name string) string {
+	letters := []rune(name)
+	var b strings.Builder
+	for i, c := range letters {
+		if i > 0 && unicode.IsUpper(c) {
+			prev := letters[i-1]
+			plural := i+1 < len(letters) && letters[i+1] == 's' &&
+				(i+2 == len(letters) || unicode.IsUpper(letters[i+2]))
+			boundary := i+1 < len(letters) && unicode.IsLower(letters[i+1]) && !plural
+			if unicode.IsLower(prev) || unicode.IsDigit(prev) || unicode.IsUpper(prev) && boundary {
+				b.WriteByte('_')
+			}
+		}
+		b.WriteRune(unicode.ToLower(c))
+	}
+	return b.String()
+}
+
+func columnTag(f reflect.StructField) (string, []string) {
+	name, tail, options := strings.Cut(f.Tag.Get("db"), ",")
+	if name == "" {
+		name = snakeCase(f.Name)
+	}
+	if !options {
+		return name, nil
+	}
+	return name, strings.Split(tail, ",")
+}
+
+func nameStart(c byte) bool {
+	return c == '_' || c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z'
+}
+
+func nameByte(c byte) bool { return nameStart(c) || c >= '0' && c <= '9' }
+
+func identifier(s string) bool {
+	if s == "" || !nameStart(s[0]) {
+		return false
+	}
+	for i := 1; i < len(s); i++ {
+		if !nameByte(s[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+// walkFields flattens value embeddings. Named structs are left for the caller
+// to validate or traverse using its own column naming rules.
+func walkFields(typ reflect.Type, prefix []int, visit func(reflect.StructField, string, []string, []int) error) error {
+	for f := range typ.Fields() {
+		if !f.IsExported() {
+			continue
+		}
+		name, tags := columnTag(f)
+		if name == "-" {
+			continue
+		}
+		path := append(append([]int(nil), prefix...), f.Index...)
+		if f.Anonymous && rowStruct(f.Type) {
+			if f.Type.Kind() == reflect.Pointer {
+				return classify(ErrInvalid, fmt.Errorf("%s.%s: embedded struct pointer", typ, f.Name))
+			}
+			if err := walkFields(f.Type, path, visit); err != nil {
+				return err
+			}
+		} else if err := visit(f, name, tags, path); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func asciiLower(s string) string {
+	for i := range len(s) {
+		if s[i] >= 'A' && s[i] <= 'Z' {
+			b := []byte(s)
+			for j := i; j < len(b); j++ {
+				if b[j] >= 'A' && b[j] <= 'Z' {
+					b[j] += 'a' - 'A'
+				}
+			}
+			return string(b)
+		}
+	}
+	return s
+}

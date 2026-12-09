@@ -1,0 +1,159 @@
+package cask
+
+import (
+	"context"
+	"database/sql"
+	"iter"
+	"reflect"
+)
+
+// Get returns the only row. It reports ErrNotFound for no rows and
+// ErrTooManyRows for more than one row.
+func (db *DB) Get[T any](ctx context.Context, query string, args ...any) (T, error) {
+	query, values, err := bindSQL(ctx, db.dialect, query, args)
+	if err != nil {
+		var zero T
+		return zero, wrap("query", "", err)
+	}
+	return readOne[T](db, ctx, Statement{Op: "query", SQL: query}, values, false)
+}
+
+// List returns every row. No rows returns an empty, non-nil slice.
+func (db *DB) List[T any](ctx context.Context, query string, args ...any) ([]T, error) {
+	query, values, err := bindSQL(ctx, db.dialect, query, args)
+	if err != nil {
+		return nil, wrap("query", "", err)
+	}
+	return readList[T](db, ctx, Statement{Op: "query", SQL: query}, values)
+}
+
+// All streams rows. Breaking out of the loop closes the rows. Iteration
+// stops after an error.
+func (db *DB) All[T any](ctx context.Context, query string, args ...any) iter.Seq2[T, error] {
+	return func(yield func(T, error) bool) {
+		sql, values, err := bindSQL(ctx, db.dialect, query, args)
+		if err != nil {
+			var zero T
+			yield(zero, wrap("query", "", err))
+			return
+		}
+		streamRows(db, ctx, Statement{Op: "query", SQL: sql}, values, yield)
+	}
+}
+
+// Exec runs a statement that returns no rows.
+func (db *DB) Exec(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	sql, values, err := bindSQL(ctx, db.dialect, query, args)
+	if err != nil {
+		return nil, wrap("exec", "", err)
+	}
+	return db.exec(ctx, Statement{Op: "exec", SQL: sql}, values)
+}
+
+func (db *DB) exec(ctx context.Context, stmt Statement, args []any) (result sql.Result, err error) {
+	conn, err := db.connection(ctx, true)
+	if err != nil {
+		return nil, wrap(stmt.Op, stmt.Table, err)
+	}
+	ctx, finish := db.observe(ctx, stmt)
+	if finish != nil {
+		defer func() { finish(err) }()
+	}
+	result, err = conn.ExecContext(ctx, stmt.SQL, args...)
+	return result, db.driverError(stmt.Op, stmt.Table, err)
+}
+
+// query runs the entire consumer under the statement hook, including closing
+// the cursor on early exit.
+func (db *DB) query(ctx context.Context, stmt Statement, args []any, write bool, consume func(*sql.Rows) error) (err error) {
+	conn, err := db.connection(ctx, write)
+	if err != nil {
+		return wrap(stmt.Op, stmt.Table, err)
+	}
+	ctx, finish := db.observe(ctx, stmt)
+	if finish != nil {
+		defer func() { finish(err) }()
+	}
+	rows, err := conn.QueryContext(ctx, stmt.SQL, args...)
+	if err != nil {
+		return db.driverError(stmt.Op, stmt.Table, err)
+	}
+	defer func() {
+		if closeErr := rows.Close(); err == nil && closeErr != nil {
+			err = db.driverError(stmt.Op, stmt.Table, closeErr)
+		}
+	}()
+	return db.driverError(stmt.Op, stmt.Table, consume(rows))
+}
+
+func readOne[T any](db *DB, ctx context.Context, stmt Statement, args []any, write bool) (T, error) {
+	var value T
+	err := db.query(ctx, stmt, args, write, func(rows *sql.Rows) error {
+		if !rows.Next() {
+			if err := rows.Err(); err != nil {
+				return err
+			}
+			return ErrNotFound
+		}
+		decoder, err := prepareDecoder(reflect.TypeFor[T](), rows, &value)
+		if err != nil {
+			return err
+		}
+		if err := decoder.scan(rows); err != nil {
+			return classify(ErrInvalid, err)
+		}
+		if rows.Next() {
+			return ErrTooManyRows
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		var zero T
+		return zero, err
+	}
+	return value, nil
+}
+
+func readList[T any](db *DB, ctx context.Context, stmt Statement, args []any) ([]T, error) {
+	result := make([]T, 0)
+	err := readRows(db, ctx, stmt, args, func(value T) bool {
+		result = append(result, value)
+		return true
+	})
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+func streamRows[T any](db *DB, ctx context.Context, stmt Statement, args []any, yield func(T, error) bool) {
+	stopped := false
+	err := readRows(db, ctx, stmt, args, func(value T) bool {
+		stopped = !yield(value, nil)
+		return !stopped
+	})
+	if err != nil && !stopped {
+		var zero T
+		yield(zero, err)
+	}
+}
+
+func readRows[T any](db *DB, ctx context.Context, stmt Statement, args []any, yield func(T) bool) error {
+	return db.query(ctx, stmt, args, false, func(rows *sql.Rows) error {
+		var value, zero T
+		decoder, err := prepareDecoder(reflect.TypeFor[T](), rows, &value)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			value = zero
+			if err := decoder.scan(rows); err != nil {
+				return classify(ErrInvalid, err)
+			}
+			if !yield(value) {
+				return nil
+			}
+		}
+		return rows.Err()
+	})
+}

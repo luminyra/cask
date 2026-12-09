@@ -1,0 +1,108 @@
+# cask
+
+cask is a lightweight ORM for Go 1.27 and later. It works with an existing
+`database/sql` pool and supports PostgreSQL, MySQL and SQLite. Use handwritten
+SQL with named parameters for custom queries, or map a struct to a table for
+typed CRUD, batching, filtering and cursor pagination. SQL migrations use
+versioned files and record their checksums in the database.
+
+## Quickstart
+
+```go
+package main
+
+import (
+    "context"
+    "database/sql"
+    "fmt"
+
+    "github.com/luminyra/cask"
+    _ "modernc.org/sqlite"
+)
+
+type User struct {
+    ID   int64 `db:",pk"`
+    Name string
+}
+
+func main() {
+    ctx := context.Background()
+    pool, err := sql.Open("sqlite", ":memory:")
+    check(err)
+    defer pool.Close()
+    pool.SetMaxOpenConns(1)
+
+    db, err := cask.New(pool, cask.Config{Dialect: cask.SQLite})
+    check(err)
+    _, err = db.Exec(ctx, "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)")
+    check(err)
+
+    users := db.Table[User]("users")
+    check(users.Insert(ctx, &User{ID: 1, Name: "Ada"}))
+    user, err := db.Get[User](ctx, "SELECT id, name FROM users WHERE id = @id", cask.Args{"id": 1})
+    check(err)
+    fmt.Println(user.Name)
+}
+
+func check(err error) {
+    if err != nil {
+        panic(err)
+    }
+}
+```
+
+Use `cask.Postgres` with a PostgreSQL driver. For MySQL, use the dialect from
+`github.com/luminyra/cask/mysql` to classify duplicate-key errors and deadlocks.
+
+## Behavior
+
+- Queries bind named values and require every mapped field to have a column.
+  A pointer to a nested joined row stays nil when all of its columns are NULL.
+  Use a finite projection struct for recursive models.
+- Transactions are carried by context. Pass the callback context through
+  every call so it uses the transaction. Serialization failures and deadlocks
+  can retry the entire callback. Schedule external effects with `AfterCommit`
+  or stage messages in dove/outbox with `TxOf`.
+- Read replicas are opt-in per context. A transaction always stays on the
+  primary. Register `DB.Ping` as a readiness check for every configured pool.
+- Use `Table.Update` with a version column for optimistic locking. Upserts
+  increment the version when they update a row and skip the version comparison.
+  Generated fields in batch writes are filled on PostgreSQL and SQLite when
+  the application supplies primary keys. MySQL omits batch backfill.
+- Cursor pagination uses stable, non-nullable sort columns. Tokens carry
+  sort keys and a table and order fingerprint. They are unsigned and should
+  be treated as opaque.
+- Migrations are forward-only. Keep the names and bytes of applied files.
+  When nontransactional DDL partially applies, inspect the schema before
+  repairing the unfinished migration record.
+- The configured hook observes SQL templates and completion errors.
+  Keep parameter values out of the SQL template. A panic in a hook propagates.
+
+## Scope
+
+cask leaves relationships and preloading, change tracking, schema generation
+from structs, soft-delete conditions, and reverse migrations to the
+application. It uses handwritten SQL and typed operations. Migration repair
+uses the database directly. Connection pools, sharding, and cross-database
+transactions are application concerns.
+
+## Benchmarks
+
+On in-memory SQLite on an Apple M4, Go 1.27.3, the following are medians
+from 10 samples.
+
+| Operation | Handwritten SQL | cask |
+| --- | ---: | ---: |
+| Get one row | 3.291 µs | 3.600 µs |
+| List 100 rows | 20.55 µs | 21.43 µs |
+| Insert 1,000 rows in one transaction | 0.452 ms | 0.511 ms |
+
+A loop of 1,000 `Insert` calls in one transaction took 2.342 ms. For this
+workload, `InsertAll` was 4.58× faster than the loop.
+
+## Development
+
+Run `make check` to verify the core and MySQL modules. Run
+`make integration` to test SQLite and disposable PostgreSQL 16 and
+MySQL 8.4 containers. In the Luminyra workspace the integration target
+also runs a dove/outbox transaction contract on each database.
