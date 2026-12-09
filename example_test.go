@@ -1,6 +1,7 @@
 package cask_test
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -125,8 +126,8 @@ func ExampleDB_Tx() {
 	db, users, closePool := exampleUsers()
 	defer closePool()
 	ctx := context.Background()
-	must(db.Tx(ctx, func(txCtx context.Context) error {
-		return users.Insert(txCtx, &user{3, "Edsger"})
+	must(db.Tx(ctx, func(ctx context.Context) error {
+		return users.Insert(ctx, &user{3, "Edsger"})
 	}))
 	count, err := users.Count(ctx, nil)
 	must(err)
@@ -137,8 +138,8 @@ func ExampleDB_Tx() {
 func ExampleDB_TxWith() {
 	db, _, closePool := exampleUsers()
 	defer closePool()
-	must(db.TxWith(context.Background(), sql.TxOptions{ReadOnly: true}, func(txCtx context.Context) error {
-		count, err := db.Get[int](txCtx, "SELECT COUNT(*) FROM users")
+	must(db.TxWith(context.Background(), sql.TxOptions{ReadOnly: true}, func(ctx context.Context) error {
+		count, err := db.Get[int](ctx, "SELECT COUNT(*) FROM users")
 		fmt.Println(count)
 		return err
 	}))
@@ -148,8 +149,8 @@ func ExampleDB_TxWith() {
 func ExampleDB_TxOf() {
 	db, _, closePool := exampleUsers()
 	defer closePool()
-	must(db.Tx(context.Background(), func(txCtx context.Context) error {
-		fmt.Println(db.TxOf(txCtx) != nil)
+	must(db.Tx(context.Background(), func(ctx context.Context) error {
+		fmt.Println(db.TxOf(ctx) != nil)
 		return nil
 	}))
 	// Output: true
@@ -169,9 +170,9 @@ func ExampleDB_Conn() {
 func ExampleDB_AfterCommit() {
 	db, users, closePool := exampleUsers()
 	defer closePool()
-	must(db.Tx(context.Background(), func(txCtx context.Context) error {
-		db.AfterCommit(txCtx, func(context.Context) { fmt.Println("committed") })
-		return users.Insert(txCtx, &user{3, "Edsger"})
+	must(db.Tx(context.Background(), func(ctx context.Context) error {
+		db.AfterCommit(ctx, func(context.Context) { fmt.Println("committed") })
+		return users.Insert(ctx, &user{3, "Edsger"})
 	}))
 	// Output: committed
 }
@@ -272,6 +273,33 @@ func ExampleTable_Find() {
 	// Output: [{1 Ada}]
 }
 
+func ExampleTable_Find_args() {
+	_, users, closePool := exampleUsers()
+	defer closePool()
+	ctx := context.Background()
+	picked, err := users.Find(ctx, cask.Args{"id": []int{1, 2}})
+	must(err)
+	none, err := users.Find(ctx, cask.Args{"id": []int{}})
+	must(err)
+	fmt.Println(picked, none)
+	// Output: [{1 Ada} {2 Grace}] []
+}
+
+func ExampleTable_Find_omitzero() {
+	_, users, closePool := exampleUsers()
+	defer closePool()
+	type userFilter struct {
+		Name string `db:",prefix,omitzero"`
+	}
+	ctx := context.Background()
+	all, err := users.Find(ctx, userFilter{})
+	must(err)
+	some, err := users.Find(ctx, userFilter{Name: "Gr"})
+	must(err)
+	fmt.Println(all, some)
+	// Output: [{1 Ada} {2 Grace}] [{2 Grace}]
+}
+
 func ExampleTable_First() {
 	_, users, closePool := exampleUsers()
 	defer closePool()
@@ -341,10 +369,11 @@ func ExampleTable_DeleteWhere() {
 func ExampleOrder() {
 	_, users, closePool := exampleUsers()
 	defer closePool()
-	got, err := users.First(context.Background(), nil, cask.Order("-name", "name"))
+	sort := "" // From the request, such as ?sort=-name.
+	got, err := users.Find(context.Background(), nil, cask.Order(cmp.Or(sort, "-name"), "id", "name"))
 	must(err)
-	fmt.Println(got.Name)
-	// Output: Grace
+	fmt.Println(got)
+	// Output: [{2 Grace} {1 Ada}]
 }
 
 func ExampleOrderBy() {
@@ -393,9 +422,9 @@ func ExampleAfter() {
 func ExampleForUpdate() {
 	db, users, closePool := exampleUsers()
 	defer closePool()
-	must(db.Tx(context.Background(), func(txCtx context.Context) error {
+	must(db.Tx(context.Background(), func(ctx context.Context) error {
 		// SQLite ignores the lock clause.
-		row, err := users.First(txCtx, nil, cask.ForUpdate())
+		row, err := users.First(ctx, nil, cask.ForUpdate())
 		fmt.Println(row.Name)
 		return err
 	}))
@@ -405,9 +434,9 @@ func ExampleForUpdate() {
 func ExampleSkipLocked() {
 	db, users, closePool := exampleUsers()
 	defer closePool()
-	must(db.Tx(context.Background(), func(txCtx context.Context) error {
+	must(db.Tx(context.Background(), func(ctx context.Context) error {
 		// PostgreSQL and MySQL skip rows locked by other transactions.
-		rows, err := users.Find(txCtx, nil, cask.SkipLocked())
+		rows, err := users.Find(ctx, nil, cask.SkipLocked())
 		fmt.Println(len(rows))
 		return err
 	}))

@@ -1,13 +1,16 @@
 package cask
 
 import (
+	"cmp"
 	"context"
+	"database/sql/driver"
 	"encoding/base64"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"math"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -134,6 +137,9 @@ func TestFilters(t *testing.T) {
 		Args{"where": Where(filter), "order": Order("name", "name=p.name")}); err != nil || name != "Book" {
 		t.Fatal(name, err)
 	}
+	if _, err := db.Get[string](ctx, "SELECT name FROM products ORDER BY @order", Args{"order": Order("", "name")}); !errors.Is(err, ErrBadOrder) {
+		t.Fatal("empty ordering in SQL:", err)
+	}
 	for _, d := range []Dialect{Postgres, MySQL(nil), SQLite} {
 		if query, _, err := bindSQL(ctx, d, "SELECT 1 WHERE @where", []any{Args{"where": Where(nil)}}); err != nil || query != "SELECT 1 WHERE "+d.trueSQL() {
 			t.Fatal(query, err)
@@ -214,6 +220,7 @@ func TestOrderAndLocks(t *testing.T) {
 	}{
 		{"unknown", []string{"id"}}, {"id,-id", []string{"id"}}, {"", nil}, {"", []string{"-"}},
 		{"", []string{"invalid,key"}}, {"", []string{"key="}}, {"", []string{"id", "id"}}, {"name,", []string{"name"}},
+		{"-id", []string{"-id"}},
 	} {
 		if _, err := OrderBy(test.spec, test.allowed...); !errors.Is(err, ErrBadOrder) {
 			t.Error(test, err)
@@ -222,7 +229,7 @@ func TestOrderAndLocks(t *testing.T) {
 			t.Error(test, err)
 		}
 	}
-	for _, opt := range []FindOption{Order("", "bad"), Order("a,b", "a=id", "b=ID"), Ordering{}, Offset(-1), Limit(-1), nil, SkipLocked()} {
+	for _, opt := range []FindOption{Order("bad", "bad"), Order("a,b", "a=id", "b=ID"), Offset(-1), Limit(-1), nil, SkipLocked()} {
 		if _, err := tbl.Find(ctx, nil, opt); !errors.Is(err, ErrBadOrder) && !errors.Is(err, ErrInvalid) {
 			t.Error(err)
 		}
@@ -249,8 +256,17 @@ func TestOrderAndLocks(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if got, err := tbl.First(ctx, nil, Order("", "-rank"), Offset(1)); got.ID != 2 || err != nil {
+	if got, err := tbl.First(ctx, nil, Order(cmp.Or("", "-rank"), "rank"), Offset(1)); got.ID != 2 || err != nil {
 		t.Fatal(got, err)
+	}
+	// An empty spec or a zero Ordering sorts by primary key.
+	for _, opt := range []FindOption{Order("", "rank"), Ordering{}} {
+		if got, err := tbl.First(ctx, nil, opt); got.ID != 1 || err != nil {
+			t.Fatal(got, err)
+		}
+	}
+	if _, err := OrderBy("", "rank"); err != nil {
+		t.Fatal(err)
 	}
 	for row, err := range tbl.All(ctx, nil, Order("rank", "rank")) {
 		if row.ID != 2 || err != nil {
@@ -335,9 +351,133 @@ func TestCursorPagination(t *testing.T) {
 			t.Error(cursor, err)
 		}
 	}
-	for _, find := range [][]FindOption{{Order("rank", "rank"), After(first)}, {Order("", "category")}, {Order("", "missing")}, {order, After(first), Offset(0)}, {Limit(math.MaxInt)}} {
+	for _, find := range [][]FindOption{{Order("rank", "rank"), After(first)}, {Order("category", "category")}, {Order("missing", "missing")}, {order, After(first), Offset(0)}, {Limit(math.MaxInt)}} {
 		if _, err := tbl.Page(ctx, nil, find...); err == nil {
 			t.Error("invalid page accepted")
+		}
+	}
+}
+
+func TestArgsFilters(t *testing.T) {
+	db := sqliteDB(t, Config{})
+	tbl := productTable(t, db)
+	ctx := t.Context()
+	if err := tbl.InsertAll(ctx, []product{{ID: 1, Name: "a", Rank: 1}, {ID: 2, Name: "b", Rank: 2, Category: fp.Some("paper")}, {ID: 3, Name: "c", Rank: 2}}); err != nil {
+		t.Fatal(err)
+	}
+	ids := func(rows []product, err error) []int {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []int
+		for _, row := range rows {
+			got = append(got, row.ID)
+		}
+		return got
+	}
+	for _, test := range []struct {
+		filter Args
+		want   []int
+	}{
+		{Args{"rank": 2}, []int{2, 3}},
+		{Args{"RANK": 2, "name": "c"}, []int{3}},
+		{Args{"id": []int{1, 3}}, []int{1, 3}},
+		{Args{"id": []int{}}, nil},
+		{Args{"category": nil}, []int{1, 3}},
+		{Args{"category": fp.None[string]()}, []int{1, 3}},
+		{Args{"category": fp.Some("paper")}, []int{2}},
+		{Args{"category": (*string)(nil)}, []int{1, 3}},
+		{Args{}, []int{1, 2, 3}},
+	} {
+		if got := ids(tbl.Find(ctx, test.filter)); !slices.Equal(got, test.want) {
+			t.Errorf("%v: got %v, want %v", test.filter, got, test.want)
+		}
+	}
+	if n, err := tbl.Count(ctx, Args{"rank": 2}); n != 2 || err != nil {
+		t.Fatal(n, err)
+	}
+	if n, err := tbl.UpdateWhere(ctx, Args{"id": []int{}}, Args{"name": "none"}); n != 0 || err != nil {
+		t.Fatal(n, err)
+	}
+	if _, err := tbl.DeleteWhere(ctx, Args{}); !errors.Is(err, ErrEmptyFilter) {
+		t.Fatal(err)
+	}
+	for _, bad := range []Args{{"missing": 1}, {"rank": Where(nil)}} {
+		if _, err := tbl.Find(ctx, bad); !errors.Is(err, ErrInvalid) {
+			t.Error(bad, err)
+		}
+	}
+	name, err := db.Get[string](ctx, "SELECT p.name FROM products p WHERE @where", Args{"where": Where(Args{"p.rank": 1})})
+	if err != nil || name != "a" {
+		t.Fatal(name, err)
+	}
+	if _, err := db.Get[string](ctx, "SELECT name FROM products WHERE @where", Args{"where": Where(Args{"bad-name": 1})}); !errors.Is(err, ErrInvalid) {
+		t.Fatal(err)
+	}
+	for _, d := range []Dialect{Postgres, SQLite} {
+		query, args, err := bindSQL(ctx, d, "SELECT 1 WHERE @where", []any{Args{"where": Where(Args{"b": []int{}, "a": []int{1, 2}})}})
+		want := "SELECT 1 WHERE (\"a\" IN ($1, $2) AND FALSE)"
+		if d.engine == sqlite {
+			want = "SELECT 1 WHERE (\"a\" IN (?, ?) AND 1=0)"
+		}
+		if err != nil || query != want || len(args) != 2 {
+			t.Errorf("%s: %s %v %v", d.Name(), query, args, err)
+		}
+	}
+}
+
+type stamp struct{ at int }
+
+func (s stamp) IsZero() bool { return s.at < 0 }
+
+func (s stamp) Value() (driver.Value, error) { return int64(s.at), nil }
+
+func TestOmitZeroFilters(t *testing.T) {
+	db := sqliteDB(t, Config{})
+	tbl := productTable(t, db)
+	ctx := t.Context()
+	if err := tbl.InsertAll(ctx, []product{{ID: 1, Name: "", Rank: 0}, {ID: 2, Name: "Book", Rank: 2}}); err != nil {
+		t.Fatal(err)
+	}
+	type filter struct {
+		Name    string  `db:",omitzero"`
+		Prefix  string  `db:"name,prefix,omitzero"`
+		Rank    *int    `db:",omitzero"`
+		Version stamp   `db:",gte,omitzero"`
+		IDs     []int   `db:"id,in,omitzero"`
+		Exact   float64 `db:"rank"`
+	}
+	zero := 0
+	for _, test := range []struct {
+		filter filter
+		want   []int
+	}{
+		{filter{}, []int{1}},
+		{filter{Version: stamp{-1}, Exact: 2}, []int{2}},
+		{filter{Name: "Book", Exact: 2}, []int{2}},
+		{filter{Prefix: "Bo", Exact: 2}, []int{2}},
+		{filter{Rank: &zero}, []int{1}},
+		{filter{IDs: []int{2}, Exact: 2}, []int{2}},
+	} {
+		rows, err := tbl.Find(ctx, test.filter)
+		var got []int
+		for _, row := range rows {
+			got = append(got, row.ID)
+		}
+		if err != nil || !slices.Equal(got, test.want) {
+			t.Errorf("%+v: got %v, %v; want %v", test.filter, got, err, test.want)
+		}
+	}
+	type twice struct {
+		Name string `db:",omitzero,omitzero"`
+	}
+	type operators struct {
+		Name string `db:",prefix,omitzero,suffix"`
+	}
+	for _, bad := range []any{twice{}, operators{}} {
+		if _, err := tbl.Find(ctx, bad); !errors.Is(err, ErrInvalid) {
+			t.Error(bad, err)
 		}
 	}
 }

@@ -48,7 +48,7 @@ func TestTableGolden(t *testing.T) {
 				Keyword fp.Option[string] `db:"name,icontains"`
 			}
 			tenant, id := uuid.NewV7(), uuid.NewV7()
-			o := Order("", "-created_at", "name")
+			o := Order("-created_at", "created_at", "name")
 			find, args, err := table.findSQL(t.Context(), userFilter{tenant, fp.Some("active"), fp.Some("ada")}, []FindOption{o, Limit(20)}, false)
 			if err != nil || !reflect.DeepEqual(args, []any{tenant, fp.Some("active"), "%ada%", 20}) {
 				t.Fatal(find, args, err)
