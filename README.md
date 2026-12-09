@@ -1,3 +1,5 @@
+<img align="right" src="https://images.luminyra.dev/luminyra/github/cask/logo.webp" alt="A teal wooden cask with brass hoops and a cream inventory label." width="96" height="96">
+
 # cask
 
 cask is a lightweight ORM for Go 1.27 and later. It works with an existing
@@ -5,6 +7,10 @@ cask is a lightweight ORM for Go 1.27 and later. It works with an existing
 SQL with named parameters for custom queries, or map a struct to a table for
 typed CRUD, batching, filtering and cursor pagination. SQL migrations use
 versioned files and record their checksums in the database.
+
+<p align="center">
+  <img src="https://images.luminyra.dev/luminyra/github/cask/cover.webp" alt="A teal cask with brass hoops stands beside an open ledger and two record cards." width="640">
+</p>
 
 ## Quickstart
 
@@ -50,6 +56,10 @@ func check(err error) {
     }
 }
 ```
+
+<p align="center">
+  <a href="https://images.luminyra.dev/luminyra/github/cask/demo.webp"><img src="https://images.luminyra.dev/luminyra/github/cask/demo.webp" alt="Bind 1 to the named SQL parameter @id and read a typed User with ID 1 and name Ada." width="760"></a>
+</p>
 
 Use `cask.Postgres` with a PostgreSQL driver. For MySQL, use the dialect from
 `github.com/luminyra/cask/mysql` to classify duplicate-key errors and deadlocks.
