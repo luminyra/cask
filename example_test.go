@@ -376,9 +376,22 @@ func ExampleOrder() {
 	// Output: [{2 Grace} {1 Ada}]
 }
 
-func ExampleOrderBy() {
-	_, err := cask.OrderBy("email", "name")
-	fmt.Println(errors.Is(err, cask.ErrBadOrder))
+func ExampleSorts() {
+	db, _, closePool := exampleUsers()
+	defer closePool()
+	// Declared once: the API's sort keys and the SQL each one sorts by.
+	userSorts := cask.Sorts{"name": "u.name", "name_length": "LENGTH(u.name)"}
+	sort := "-name_length" // From the request.
+	names, err := db.List[string](context.Background(), "SELECT u.name FROM users u ORDER BY @order",
+		cask.Args{"order": userSorts.Order(cmp.Or(sort, "name"))})
+	must(err)
+	fmt.Println(names)
+	// Output: [Grace Ada]
+}
+
+func ExampleOrdering_Err() {
+	order := cask.Order("email", "name") // From the request: ?sort=email.
+	fmt.Println(errors.Is(order.Err(), cask.ErrBadOrder))
 	// Output: true
 }
 
