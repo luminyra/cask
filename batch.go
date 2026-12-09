@@ -187,7 +187,7 @@ func (t *Table[T]) Upsert(ctx context.Context, row *T, opts ...UpsertOption) err
 	}
 	copy := *row
 	value := reflect.ValueOf(&copy).Elem()
-	if err := t.initRow(op, value, t.db.timestamp()); err != nil {
+	if err := t.initRow(op, value, reflect.ValueOf(t.db.timestamp())); err != nil {
 		return err
 	}
 	returned := t.upsertReadFields(p)
@@ -271,7 +271,7 @@ func (t *Table[T]) writeAll(ctx context.Context, op string, rows []T, upsert *up
 		}
 	}
 	work := make([]T, len(rows))
-	now := t.db.timestamp()
+	now := reflect.ValueOf(t.db.timestamp())
 	err := t.db.Tx(ctx, func(ctx context.Context) error {
 		copy(work, rows)
 		for i := range work {

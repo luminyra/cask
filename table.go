@@ -273,14 +273,16 @@ func (t *Table[T]) validKey(op string, key []any) error {
 	return nil
 }
 
-func (t *Table[T]) initRow(op string, row reflect.Value, now time.Time) error {
+// initRow checks the key and sets managed fields. now holds a time.Time so
+// that batch writes box the shared timestamp once.
+func (t *Table[T]) initRow(op string, row, now reflect.Value) error {
 	for _, idx := range t.pk {
 		if t.columns[idx].flags&autoFlag == 0 && t.field(row, idx).IsZero() {
 			return wrap(op, t.name, classify(ErrInvalid, fmt.Errorf("primary key %q is zero", t.columns[idx].name)))
 		}
 	}
 	for _, idx := range t.times {
-		t.field(row, idx).Set(reflect.ValueOf(now))
+		t.field(row, idx).Set(now)
 	}
 	if t.version >= 0 {
 		field := t.field(row, t.version)
@@ -303,7 +305,7 @@ func (t *Table[T]) Insert(ctx context.Context, row *T) error {
 	}
 	copy := *row
 	v := reflect.ValueOf(&copy).Elem()
-	if err := t.initRow(op, v, t.db.timestamp()); err != nil {
+	if err := t.initRow(op, v, reflect.ValueOf(t.db.timestamp())); err != nil {
 		return err
 	}
 	stmt := t.stmt(op, t.insertSQL)
@@ -456,9 +458,10 @@ func (t *Table[T]) Update(ctx context.Context, row *T, fields ...any) error {
 	args := t.values(nil, v, cols)
 	if len(t.updated) != 0 {
 		now := t.db.timestamp()
+		value := reflect.ValueOf(now)
 		for _, idx := range t.updated {
 			args = append(args, now)
-			t.field(next, idx).Set(reflect.ValueOf(now))
+			t.field(next, idx).Set(value)
 		}
 	}
 	args = t.values(args, v, t.pk)

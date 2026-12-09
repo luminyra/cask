@@ -104,9 +104,26 @@ from 10 samples.
 A loop of 1,000 `Insert` calls in one transaction took 2.342 ms. For this
 workload, `InsertAll` was 4.58× faster than the loop.
 
+In-memory SQLite shows cask's own cost. On PostgreSQL 16 in a local
+container, network round trips dominate. The table row has eight columns,
+including an optional column, a version and two timestamps. Medians are from
+8 samples. Run `make bench-pg` to repeat it.
+
+| Operation | Handwritten SQL | cask |
+| --- | ---: | ---: |
+| Get one row | 70.7 µs | 71.2 µs |
+| Find 100 rows with a filter | 184.6 µs | 172.7 µs |
+| Update one field with a version check | 541.5 µs | 555.9 µs |
+| Insert one row | 545.0 µs | 556.0 µs |
+| Insert 1,000 rows | 8.97 ms | 10.70 ms |
+
+`InsertAll` runs in a transaction and sets managed fields through reflection,
+which accounts for most of its difference.
+
 ## Development
 
 Run `make check` to verify the core and MySQL modules. Run
 `make integration` to test SQLite and disposable PostgreSQL 16 and
 MySQL 8.4 containers. In the Luminyra workspace the integration target
-also runs a dove/outbox transaction contract on each database.
+also runs a dove/outbox transaction contract on each database. Run
+`make bench` for the SQLite benchmarks and `make bench-pg` for PostgreSQL.
