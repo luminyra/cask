@@ -298,6 +298,13 @@ func TestCursorPagination(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(got, want) || len(got) != 5 {
 		t.Fatal(got, want, err)
 	}
+	// An empty cursor is the first page, and it does not conflict with Offset.
+	if page, err := tbl.Page(ctx, nil, order, Limit(2), After("")); err != nil || page.Next != first || !reflect.DeepEqual(page.Items, want[:2]) {
+		t.Fatal(page, err)
+	}
+	if rows, err := tbl.Find(ctx, nil, order, After(""), Offset(4)); err != nil || !reflect.DeepEqual(rows, want[4:]) {
+		t.Fatal(rows, err)
+	}
 	if page, err := tbl.Page(ctx, nil); err != nil || len(page.Items) != 5 || page.Next != "" {
 		t.Fatal(page, err)
 	}
@@ -323,7 +330,7 @@ func TestCursorPagination(t *testing.T) {
 		}
 		return base64.RawURLEncoding.EncodeToString(body)
 	}
-	for _, cursor := range []string{"?", "", first[:len(first)/2], makeToken("1"), makeToken("null", "2"), makeToken(`"invalid"`, "2")} {
+	for _, cursor := range []string{"?", first[:len(first)/2], makeToken("1"), makeToken("null", "2"), makeToken(`"invalid"`, "2")} {
 		if _, err := tbl.Page(ctx, nil, order, After(cursor)); !errors.Is(err, ErrBadCursor) {
 			t.Error(cursor, err)
 		}

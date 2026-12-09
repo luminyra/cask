@@ -375,12 +375,19 @@ func ExampleAfter() {
 	_, users, closePool := exampleUsers()
 	defer closePool()
 	ctx := context.Background()
-	page, err := users.Page(ctx, nil, cask.Limit(1))
-	must(err)
-	next, err := users.Page(ctx, nil, cask.Limit(1), cask.After(page.Next))
-	must(err)
-	fmt.Println(next.Items[0].Name, next.Next == "")
-	// Output: Grace true
+	cursor := "" // The first request has no cursor.
+	for {
+		page, err := users.Page(ctx, nil, cask.Limit(1), cask.After(cursor))
+		must(err)
+		fmt.Println(page.Items[0].Name)
+		if page.Next == "" {
+			break
+		}
+		cursor = page.Next
+	}
+	// Output:
+	// Ada
+	// Grace
 }
 
 func ExampleForUpdate() {
