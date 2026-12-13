@@ -74,8 +74,10 @@ type Config struct {
 db, err := cask.Open("pgx", cfg.Database, cask.Config{Dialect: cask.Postgres})
 ```
 
-`PoolConfig.Open` opens only the `*sql.DB`, for a pool that `New` shares with
-other code.
+`PoolConfig.OpenPool` opens only the `*sql.DB`, for a replica or for a pool
+that `New` shares with other code. A zero size or duration means its default,
+whether the configuration came from conf or from code; a negative one turns the
+limit off.
 
 ```yaml
 database:

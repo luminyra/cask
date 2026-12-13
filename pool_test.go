@@ -11,9 +11,9 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-func TestPoolConfigOpen(t *testing.T) {
+func TestPoolConfigOpenPool(t *testing.T) {
 	cfg := PoolConfig{URL: ":memory:", MaxOpenConns: 4, MaxIdleConns: 2, ConnMaxLifetime: time.Minute, ConnMaxIdleTime: time.Second}
-	pool, err := cfg.Open("sqlite")
+	pool, err := cfg.OpenPool("sqlite")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,31 +66,56 @@ func TestCloseLeavesACallersPool(t *testing.T) {
 	}
 }
 
-func TestPoolConfigOpenHidesTheURL(t *testing.T) {
-	_, err := PoolConfig{URL: "postgres://ann:hunter2@db/app"}.Open("no-such-driver")
+func TestPoolConfigOpenPoolHidesTheURL(t *testing.T) {
+	_, err := PoolConfig{URL: "postgres://ann:hunter2@db/app"}.OpenPool("no-such-driver")
 	if !errors.Is(err, ErrInvalid) || strings.Contains(err.Error(), "hunter2") || !strings.Contains(err.Error(), `"no-such-driver"`) {
 		t.Fatalf("err = %v", err)
 	}
 }
 
 func TestPoolConfigValidate(t *testing.T) {
-	if err := (PoolConfig{URL: "x", MaxOpenConns: 2, MaxIdleConns: 2}).Validate(); err != nil {
-		t.Fatal(err)
-	}
-	if err := (PoolConfig{URL: "x", MaxIdleConns: 5}).Validate(); err != nil {
-		t.Fatalf("no cap on open connections: %v", err)
-	}
-	err := PoolConfig{MaxOpenConns: 2, MaxIdleConns: 3, ConnMaxLifetime: -1}.Validate()
-	for _, want := range []string{"max_idle_conns must not be more than max_open_conns (2)", "conn_max_lifetime must be at least 0s"} {
-		if err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("err = %v, want %q", err, want)
+	for _, ok := range []PoolConfig{
+		{MaxOpenConns: 2, MaxIdleConns: 2},
+		{MaxIdleConns: 5},                    // the default 20 open
+		{MaxOpenConns: -1, MaxIdleConns: 50}, // no cap
+		{MaxOpenConns: 4},                    // idle defaults to 4, not 10
+	} {
+		if err := ok.Validate(); err != nil {
+			t.Errorf("%+v: %v", ok, err)
 		}
 	}
-	if err := (PoolConfig{URL: "x", MaxOpenConns: -1}).Validate(); err == nil {
-		t.Error("a negative size was accepted")
+	for cfg, want := range map[PoolConfig]string{
+		{MaxOpenConns: 2, MaxIdleConns: 3}: "max_idle_conns must not be more than max_open_conns (2)",
+		{MaxIdleConns: 21}:                 "max_idle_conns must not be more than max_open_conns (20)",
+	} {
+		if err := cfg.Validate(); err == nil || err.Error() != want {
+			t.Errorf("%+v: err = %v, want %q", cfg, err, want)
+		}
 	}
-	if _, err := (PoolConfig{}).Open("sqlite"); !errors.Is(err, ErrInvalid) {
-		t.Errorf("Open without a URL: %v", err)
+	if _, err := (PoolConfig{}).OpenPool("sqlite"); !errors.Is(err, ErrInvalid) {
+		t.Errorf("OpenPool without a URL: %v", err)
+	}
+}
+
+// A zero value means the default its tag gives, and a negative one no limit.
+func TestPoolConfigDefaults(t *testing.T) {
+	for cfg, want := range map[PoolConfig]PoolConfig{
+		{}:                 {MaxOpenConns: 20, MaxIdleConns: 10, ConnMaxLifetime: 30 * time.Minute},
+		{MaxOpenConns: 4}:  {MaxOpenConns: 4, MaxIdleConns: 4, ConnMaxLifetime: 30 * time.Minute},
+		{MaxOpenConns: -1}: {MaxOpenConns: -1, MaxIdleConns: 10, ConnMaxLifetime: 30 * time.Minute},
+		{MaxIdleConns: -1, ConnMaxLifetime: -1, ConnMaxIdleTime: time.Second}: {MaxOpenConns: 20, MaxIdleConns: -1, ConnMaxLifetime: -1, ConnMaxIdleTime: time.Second},
+	} {
+		if got := cfg.withDefaults(); got != want {
+			t.Errorf("%+v: got %+v, want %+v", cfg, got, want)
+		}
+	}
+	pool, err := PoolConfig{URL: ":memory:"}.OpenPool("sqlite")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if got := pool.Stats().MaxOpenConnections; got != 20 {
+		t.Fatalf("max open = %d, want the default 20", got)
 	}
 }
 
@@ -110,7 +135,7 @@ func init() { sql.Register("cask-dsn", dsnDriver{&openedDSN}) }
 
 func TestPoolConfigPassword(t *testing.T) {
 	cfg := PoolConfig{URL: "postgres://ann@db:5432/app?sslmode=disable", Password: "p@ss word"}
-	cfg.Open("cask-dsn")
+	cfg.OpenPool("cask-dsn")
 	if openedDSN != "postgres://ann:p%40ss%20word@db:5432/app?sslmode=disable" {
 		t.Fatalf("dsn = %q", openedDSN)
 	}
@@ -118,7 +143,7 @@ func TestPoolConfigPassword(t *testing.T) {
 		"no user":   {URL: "postgres://db/app", Password: "hunter2"},
 		"not a URL": {URL: "ann:x@tcp(db)/app", Password: "hunter2"},
 	} {
-		_, err := bad.Open("cask-dsn")
+		_, err := bad.OpenPool("cask-dsn")
 		if !errors.Is(err, ErrInvalid) || strings.Contains(err.Error(), "hunter2") || strings.Contains(err.Error(), "ann:x") {
 			t.Errorf("%s: %v", name, err)
 		}
