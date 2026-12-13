@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-14
+
+Released as `v0.3.0`, `caskvet/v0.2.0` and `mysql/v0.2.0`.
+
 ### Added
 
 - `PoolConfig` sizes a connection pool from configuration, with tags for conf and YAML, checks its settings with `Validate` and opens the pool with `OpenPool`, whose errors never quote the URL. `Password` keeps the password out of the URL; `OpenPool` adds it. A zero size or duration means the default that its tag gives, also when the configuration is written in code, and a negative one turns the limit off. `Validate` names each invalid setting with veto, so conf reports it under its own key, such as `database.max_idle_conns`.
