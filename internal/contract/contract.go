@@ -264,6 +264,30 @@ func Run(t *testing.T, cfg cask.Config, pool *sql.DB) {
 			t.Fatalf("stored rows = %d, %v", n, err)
 		}
 	})
+	t.Run("statement-timeout-hook", func(t *testing.T) {
+		bounded := cfg
+		bounded.Hook = func(ctx context.Context, _ cask.Statement) (context.Context, func(error)) {
+			ctx, cancel := context.WithTimeout(ctx, time.Minute)
+			return ctx, func(error) { cancel() }
+		}
+		hooked, err := cask.New(pool, bounded)
+		if err != nil {
+			t.Fatal(err)
+		}
+		exec(t, hooked, "DROP TABLE IF EXISTS cask_hooked")
+		exec(t, hooked, "CREATE TABLE cask_hooked (id INTEGER PRIMARY KEY)")
+		for i := range 3 {
+			if err := hooked.Tx(ctx, func(ctx context.Context) error {
+				_, err := hooked.Exec(ctx, "INSERT INTO cask_hooked (id) VALUES (@id)", cask.Args{"id": i + 1})
+				return err
+			}); err != nil {
+				t.Fatalf("transaction %d: %v", i, err)
+			}
+		}
+		if n, err := hooked.Get[int](ctx, "SELECT COUNT(*) FROM cask_hooked"); err != nil || n != 3 {
+			t.Fatalf("committed rows = %d, %v", n, err)
+		}
+	})
 	t.Run("unchanged-update", func(t *testing.T) {
 		exec(t, db, "DROP TABLE IF EXISTS cask_plain")
 		exec(t, db, "CREATE TABLE cask_plain (id INTEGER PRIMARY KEY, body VARCHAR(128) NOT NULL)")

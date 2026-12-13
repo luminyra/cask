@@ -105,7 +105,10 @@ type txBeginner interface {
 }
 
 func (db *DB) begin(ctx context.Context, conn txBeginner, opts *sql.TxOptions) (*sql.Tx, error) {
-	ctx, done := db.observe(ctx, Statement{Op: "begin"})
+	// database/sql rolls the transaction back when the BeginTx context ends,
+	// so it must be the caller's: a hook that bounds or cancels its own
+	// context when the begin statement finishes would end every transaction.
+	_, done := db.observe(ctx, Statement{Op: "begin"})
 	tx, err := conn.BeginTx(ctx, opts)
 	err = db.driverError("begin", "", err)
 	if done != nil {

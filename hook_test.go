@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 )
 
 func TestHookContextCancelsQuery(t *testing.T) {
@@ -85,5 +86,28 @@ func TestHookOperations(t *testing.T) {
 	}
 	if completed != len(hooks) {
 		t.Fatalf("finished %d of %d hooks", completed, len(hooks))
+	}
+}
+
+// A hook that bounds each statement and releases its context when the
+// statement finishes must not end the transaction that begin started.
+func TestHookContextDoesNotOwnTransaction(t *testing.T) {
+	db := sqliteDB(t, Config{Hook: func(ctx context.Context, _ Statement) (context.Context, func(error)) {
+		ctx, cancel := context.WithTimeout(ctx, time.Minute)
+		return ctx, func(error) { cancel() }
+	}})
+	ctx := t.Context()
+	mustExec(t, db, ctx, "CREATE TABLE marks (id INTEGER PRIMARY KEY)")
+	for i := range 3 {
+		err := db.Tx(ctx, func(ctx context.Context) error {
+			_, err := db.Exec(ctx, "INSERT INTO marks (id) VALUES (@id)", Args{"id": i + 1})
+			return err
+		})
+		if err != nil {
+			t.Fatalf("transaction %d: %v", i, err)
+		}
+	}
+	if n, err := db.Get[int](ctx, "SELECT COUNT(*) FROM marks"); n != 3 || err != nil {
+		t.Fatal(n, err)
 	}
 }

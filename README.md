@@ -119,6 +119,9 @@ skips rows that already hold the new values unless the DSN sets
   repairing the unfinished migration record.
 - The configured hook observes SQL templates and completion errors.
   Keep parameter values out of the SQL template. A panic in a hook propagates.
+  The context a hook returns runs the statement; for begin, commit and
+  rollback it is not used, so a transaction lasts as long as the context
+  given to `Tx`.
 
 ## Scope
 
