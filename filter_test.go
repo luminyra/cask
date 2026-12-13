@@ -92,7 +92,22 @@ func TestFilters(t *testing.T) {
 		}{}, []int{1, 2, 3}},
 		{"empty in", struct {
 			IDs []int `db:"id,in"`
-		}{[]int{}}, []int{1, 2, 3}},
+		}{[]int{}}, nil},
+		{"nil in", struct {
+			IDs []int `db:"id,in"`
+		}{}, []int{1, 2, 3}},
+		{"empty in through pointer", struct {
+			IDs *[]int `db:"id,in"`
+		}{&[]int{}}, nil},
+		{"nil in through pointer", struct {
+			IDs *[]int `db:"id,in"`
+		}{new([]int)}, []int{1, 2, 3}},
+		{"empty in with omitzero", struct {
+			IDs []int `db:"id,in,omitzero"`
+		}{[]int{}}, nil},
+		{"nil in with omitzero", struct {
+			IDs []int `db:"id,in,omitzero"`
+		}{}, []int{1, 2, 3}},
 		{"nil", nil, []int{1, 2, 3}},
 	} {
 		t.Run(tc.label, func(t *testing.T) {
@@ -203,6 +218,44 @@ func TestFilteredChanges(t *testing.T) {
 	}
 	if _, err := tbl.UpdateWhere(ctx, 5, Args{"rank": 2}); !errors.Is(err, ErrInvalid) {
 		t.Fatal(err)
+	}
+}
+
+// An empty in list beside another condition must not widen a bulk change to
+// every row the other condition matches.
+func TestEmptyInFilter(t *testing.T) {
+	db := sqliteDB(t, Config{})
+	tbl := productTable(t, db)
+	ctx := t.Context()
+	if err := tbl.InsertAll(ctx, []product{{ID: 1, Rank: 7}, {ID: 2, Rank: 7}, {ID: 3, Rank: 8}}); err != nil {
+		t.Fatal(err)
+	}
+	type filter struct {
+		Rank int
+		IDs  []int `db:"id,in"`
+	}
+	for _, empty := range []any{filter{7, []int{}}, Args{"rank": 7, "id": []int{}}} {
+		if n, err := tbl.UpdateWhere(ctx, empty, Args{"name": "changed"}); n != 0 || err != nil {
+			t.Fatalf("update %+v = %d, %v", empty, n, err)
+		}
+		if n, err := tbl.DeleteWhere(ctx, empty); n != 0 || err != nil {
+			t.Fatalf("delete %+v = %d, %v", empty, n, err)
+		}
+		if n, err := tbl.Count(ctx, empty); n != 0 || err != nil {
+			t.Fatalf("count %+v = %d, %v", empty, n, err)
+		}
+		if page, err := tbl.Page(ctx, empty); len(page.Items) != 0 || err != nil {
+			t.Fatalf("page %+v = %v, %v", empty, page.Items, err)
+		}
+	}
+	if n, err := tbl.Count(ctx, filter{Rank: 7}); n != 2 || err != nil {
+		t.Fatal("nil in list:", n, err)
+	}
+	for _, d := range []Dialect{Postgres, MySQL(nil), SQLite} {
+		query, _, err := bindSQL(ctx, d, "SELECT 1 WHERE @where", []any{Args{"where": Where(filter{7, []int{}})}})
+		if want := `SELECT 1 WHERE (` + d.qualified("rank") + ` = `; err != nil || !strings.HasPrefix(query, want) || !strings.HasSuffix(query, " AND "+d.falseSQL()+")") {
+			t.Fatal(query, err)
+		}
 	}
 }
 

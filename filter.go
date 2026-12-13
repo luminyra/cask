@@ -272,7 +272,9 @@ func (p filterPlan) append(b *statementBuilder, v reflect.Value, prefix string) 
 		for value.Kind() == reflect.Pointer && !value.IsNil() {
 			value = value.Elem()
 		}
-		if value.Kind() == reflect.Pointer || value.Kind() == reflect.Slice && value.Len() == 0 {
+		// A nil slice leaves the condition out. An empty, non-nil in list
+		// matches no row, as it does in Args, so it cannot widen a bulk write.
+		if value.Kind() == reflect.Pointer || value.Kind() == reflect.Slice && (value.IsNil() || value.Len() == 0 && c.operator != "in") {
 			continue
 		}
 		if c.useOption && value.Interface().(interface{ IsNone() bool }).IsNone() {
@@ -302,6 +304,10 @@ func (c condition) append(b *statementBuilder, value reflect.Value) error {
 	}
 	switch c.operator {
 	case "in":
+		if value.Len() == 0 {
+			b.WriteString(b.dialect.falseSQL())
+			return nil
+		}
 		b.WriteString(c.column + " IN (")
 		for i := range value.Len() {
 			if i != 0 {

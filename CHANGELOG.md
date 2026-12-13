@@ -7,6 +7,14 @@
 - `PoolConfig` sizes a connection pool from configuration, with tags for conf and YAML, checks its settings with `Validate` and opens the pool with `OpenPool`, whose errors never quote the URL. `Password` keeps the password out of the URL; `OpenPool` adds it. A zero size or duration means the default that its tag gives, also when the configuration is written in code, and a negative one turns the limit off. `Validate` names each invalid setting with veto, so conf reports it under its own key, such as `database.max_idle_conns`.
 - `Open` opens a pool from a `PoolConfig` and returns a DB that owns it, and `DB.Close` closes that pool. A DB from `New` still leaves its pools to the caller.
 
+### Changed
+
+- An empty, non-nil `in` slice in a filter struct now matches no row, as an empty slice in `Args` already did, instead of leaving the condition out. `Find`, `First`, `Page`, `Count`, `Exists` and `Where` return nothing for it rather than every row the other conditions match. A nil slice, or a nil pointer to one, still leaves the condition out, and `omitzero` keeps treating only the nil slice as zero.
+
+### Fixed
+
+- `UpdateWhere` and `DeleteWhere` with a filter struct whose `in` slice is empty but non-nil no longer change every row the other conditions match; they change none.
+
 ## [0.2.0] - 2026-12-09
 
 Released as `v0.2.0`. `mysql/v0.1.0` and `caskvet/v0.1.0` are unchanged.

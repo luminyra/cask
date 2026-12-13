@@ -295,7 +295,9 @@ func (t *Table[T]) findSQL(ctx context.Context, filter any, opts []FindOption, f
 }
 
 // Find returns the rows matching filter. The filter is a filter struct,
-// Args of column values compared for equality, or nil for every row.
+// Args of column values compared for equality, or nil for every row. In a
+// filter struct a nil in slice leaves its condition out, while an empty one
+// matches no row, as an empty slice in Args does.
 func (t *Table[T]) Find(ctx context.Context, filter any, opts ...FindOption) ([]T, error) {
 	query, args, err := t.findSQL(ctx, filter, opts, false)
 	if err != nil {
