@@ -234,3 +234,22 @@ func TestParameterLimit(t *testing.T) {
 		t.Fatal(rows, err)
 	}
 }
+
+type scanBase struct {
+	ID   int
+	Name string
+}
+
+func TestQueryUnexportedEmbedded(t *testing.T) {
+	db := sqliteDB(t, Config{})
+	row, err := db.Get[struct {
+		scanBase
+		Extra int
+	}](t.Context(), "SELECT 1 AS id, 'Ada' AS name, 2 AS extra")
+	if err != nil || row.ID != 1 || row.Name != "Ada" || row.Extra != 2 {
+		t.Fatalf("%+v: %v", row, err)
+	}
+	if _, err = db.Get[struct{ *scanBase }](t.Context(), "SELECT 1 AS id"); !errors.Is(err, ErrInvalid) {
+		t.Errorf("embedded pointer: %v", err)
+	}
+}

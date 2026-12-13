@@ -58,7 +58,9 @@ func identifier(s string) bool {
 // to validate or traverse using its own column naming rules.
 func walkFields(typ reflect.Type, prefix []int, visit func(reflect.StructField, string, []string, []int) error) error {
 	for f := range typ.Fields() {
-		if !f.IsExported() {
+		// Like encoding/json, promote the exported fields of an embedded
+		// struct even when its type is unexported.
+		if !f.IsExported() && !(f.Anonymous && embeddable(f.Type)) {
 			continue
 		}
 		name, tags := columnTag(f)
@@ -78,6 +80,15 @@ func walkFields(typ reflect.Type, prefix []int, visit func(reflect.StructField, 
 		}
 	}
 	return nil
+}
+
+// embeddable reports whether an embedded field of an unexported type has
+// fields to promote.
+func embeddable(t reflect.Type) bool {
+	if t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	return t.Kind() == reflect.Struct && rowStruct(t)
 }
 
 func asciiLower(s string) string {
