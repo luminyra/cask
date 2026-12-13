@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- `PoolConfig` sizes a connection pool from configuration, with tags for conf and YAML, checks its settings with `Validate` and opens the pool with `Open`, whose errors never quote the URL. `Password` keeps the password out of the URL; `Open` adds it. `Validate` names each invalid setting with veto, so conf reports it under its own key, such as `database.max_idle_conns`.
+- `Open` opens a pool from a `PoolConfig` and returns a DB that owns it, and `DB.Close` closes that pool. A DB from `New` still leaves its pools to the caller.
+
 ## [0.2.0] - 2026-12-09
 
 Released as `v0.2.0`. `mysql/v0.1.0` and `caskvet/v0.1.0` are unchanged.

@@ -23,6 +23,7 @@ type DB struct {
 	hook     Hook
 	now      func() time.Time
 	tables   sync.Map
+	owned    bool // Open opened the pool, and Close closes it.
 }
 
 // Config configures a DB.
@@ -58,6 +59,15 @@ func New(pool *sql.DB, cfg Config) (*DB, error) {
 		now = time.Now
 	}
 	return &DB{pool: pool, dialect: cfg.Dialect, replicas: slices.Clone(cfg.Replicas), retry: cfg.Retry, hook: cfg.Hook, now: now}, nil
+}
+
+// Close closes the pool when [Open] opened it. On a DB from [New], whose
+// pools the caller owns, it does nothing.
+func (db *DB) Close() error {
+	if !db.owned {
+		return nil
+	}
+	return db.pool.Close()
 }
 
 // Pool returns the primary pool.

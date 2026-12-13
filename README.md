@@ -61,6 +61,29 @@ func check(err error) {
   <a href="https://images.luminyra.dev/luminyra/github/cask/demo.webp"><img src="https://images.luminyra.dev/luminyra/github/cask/demo.webp" alt="Bind 1 to the named SQL parameter @id and read a typed User with ID 1 and name Ada." width="760"></a>
 </p>
 
+In a service, put a `cask.PoolConfig` in the configuration and let `cask.Open`
+open the pool and the DB on it in one step. Its tags work with
+`github.com/luminyra/conf` and YAML decoders, `Open` checks the settings, and
+its errors never quote the URL. The DB owns the pool, and `Close` closes it:
+
+```go
+type Config struct {
+    Database cask.PoolConfig `yaml:"database"`
+}
+
+db, err := cask.Open("pgx", cfg.Database, cask.Config{Dialect: cask.Postgres})
+```
+
+`PoolConfig.Open` opens only the `*sql.DB`, for a pool that `New` shares with
+other code.
+
+```yaml
+database:
+  url: postgres://app@db:5432/app
+  password: s3cret # optional: added to the URL, and hidden in logs
+  max_open_conns: 20
+```
+
 Use `cask.Postgres` with a PostgreSQL driver. For MySQL, use the dialect from
 `github.com/luminyra/cask/mysql` to classify duplicate-key errors and deadlocks.
 With modernc.org/sqlite, add `_time_format=sqlite` to the DSN so that times
