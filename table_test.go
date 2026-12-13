@@ -462,3 +462,56 @@ func TestDoNothingWithOnlyUpdatedTimestamp(t *testing.T) {
 		t.Errorf("UpsertAll = %+v, %v; want timestamps %v and %v", rows, err, original, now)
 	}
 }
+
+// Without RETURNING, as on MySQL or with a generated primary key, UpsertAll
+// reads auto, created and version back by conflict key instead of leaving
+// the values of a new row in rows that updated stored ones.
+func TestUpsertAllReloadsWithoutReturning(t *testing.T) {
+	type account struct {
+		ID      int64 `db:",pk,auto"`
+		Tenant  int
+		Email   string
+		Name    string
+		Version int       `db:",version"`
+		Created time.Time `db:",created"`
+	}
+	ctx := t.Context()
+	clock := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	db := sqliteDB(t, Config{Now: func() time.Time { return clock }})
+	mustExec(t, db, ctx, "CREATE TABLE accounts (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant INTEGER NOT NULL, email TEXT NOT NULL, name TEXT NOT NULL, version INTEGER NOT NULL, created DATETIME NOT NULL, UNIQUE (email), UNIQUE (tenant, email))")
+	tbl := db.Table[account]("accounts")
+	start := clock
+	for _, opts := range [][]UpsertOption{{OnConflict("email")}, {OnConflict("tenant", "email")}} {
+		mustExec(t, db, ctx, "DELETE FROM accounts")
+		clock = start
+		rows := []account{{Tenant: 1, Email: "a@example.com", Name: "a"}, {Tenant: 1, Email: "b@example.com", Name: "b"}}
+		for range 3 {
+			if err := tbl.UpsertAll(ctx, rows, opts...); err != nil {
+				t.Fatal(err)
+			}
+			clock = clock.Add(time.Hour)
+		}
+		// A repeated key in one batch updates the row it inserted.
+		repeated := []account{{Tenant: 1, Email: "c@example.com", Name: "c1"}, {Tenant: 1, Email: "c@example.com", Name: "c2"}}
+		if err := tbl.UpsertAll(ctx, repeated, opts...); err != nil {
+			t.Fatal(err)
+		}
+		stored, err := tbl.Find(ctx, nil, Order("id", "id"))
+		if err != nil || len(stored) != 3 {
+			t.Fatal(stored, err)
+		}
+		for i, row := range append(rows, repeated...) {
+			want := stored[min(i, 2)]
+			if row.ID != want.ID || row.Version != want.Version || !row.Created.Equal(want.Created) {
+				t.Errorf("%v row %d: %+v, stored %+v", opts, i, row, want)
+			}
+		}
+		if rows[0].Version != 3 || !rows[0].Created.Equal(start) || repeated[1].Version != 2 {
+			t.Errorf("%v: %+v %+v", opts, rows[0], repeated[1])
+		}
+		kept := []account{{Tenant: 1, Email: "a@example.com", Name: "ignored"}}
+		if err := tbl.UpsertAll(ctx, kept, append(opts, DoNothing())...); err != nil || kept[0].ID != rows[0].ID || kept[0].Version != 3 {
+			t.Errorf("%v DoNothing: %+v %v", opts, kept[0], err)
+		}
+	}
+}

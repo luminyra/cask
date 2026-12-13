@@ -110,7 +110,10 @@ skips rows that already hold the new values unless the DSN sets
 - Use `Table.Update` with a version column for optimistic locking. Upserts
   increment the version when they update a row and skip the version comparison.
   Generated fields in batch writes are filled on PostgreSQL and SQLite when
-  the application supplies primary keys. MySQL omits batch backfill.
+  the application supplies primary keys. MySQL omits `InsertAll` backfill.
+  Where `UpsertAll` cannot use RETURNING, on MySQL or with a generated
+  primary key, it reads auto, created and version fields back by conflict
+  key, unless the conflict key itself is generated.
 - Cursor pagination uses stable, non-nullable sort columns. Tokens carry
   sort keys and a table and order fingerprint. They are unsigned and should
   be treated as opaque.

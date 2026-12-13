@@ -15,6 +15,7 @@
 
 - `UpdateWhere` and `DeleteWhere` with a filter struct whose `in` slice is empty but non-nil no longer change every row the other conditions match; they change none.
 - A transaction no longer begins with the context the hook returned for begin, so a hook that bounds each statement and cancels its context when the statement finishes no longer rolls back every transaction. The hook's context is not used for begin, commit or rollback.
+- Where `UpsertAll` cannot use RETURNING, on MySQL or with a generated primary key, it reads auto, created and version fields back by conflict key in the same transaction. Before, rows that updated stored ones got the values of a new row, version 1 and the current time, so a later `Update` failed with `ErrStale`.
 
 ## [0.2.0] - 2026-12-09
 

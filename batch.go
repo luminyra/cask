@@ -241,7 +241,12 @@ func (t *Table[T]) InsertAll(ctx context.Context, rows []T) error {
 	return t.writeAll(ctx, "insert_all", rows, nil)
 }
 
-// UpsertAll upserts many rows in batches within one transaction.
+// UpsertAll upserts many rows in batches within one transaction. It fills
+// auto, created and version fields from the stored rows, by RETURNING where
+// the database and table allow it and otherwise by reading the rows back by
+// conflict key. A row keeps the values of a new row when its conflict key
+// includes a generated column, or, on MySQL, when no stored row has its
+// conflict key because another unique key matched.
 func (t *Table[T]) UpsertAll(ctx context.Context, rows []T, opts ...UpsertOption) error {
 	if len(rows) == 0 {
 		return nil
@@ -336,10 +341,98 @@ func (t *Table[T]) writeBatch(ctx context.Context, op string, batch []T, upsert 
 	stmt := t.stmt(op, query)
 	stmt.Rows = len(batch)
 	if len(returned) == 0 {
-		_, err := t.db.exec(ctx, stmt, args)
-		return err
+		if _, err := t.db.exec(ctx, stmt, args); err != nil {
+			return err
+		}
+		if upsert != nil {
+			return t.reloadBatch(ctx, op, batch, *upsert)
+		}
+		return nil
 	}
 	return t.readBatch(ctx, stmt, args, batch, key, returned, output, upsert)
+}
+
+// reloadBatch reads the fields an upsert statement could not return, such as
+// auto, created and version, back by conflict key in the same transaction,
+// so a row that updated a stored one gets the stored values rather than
+// those of a new row. It does nothing when a conflict column is generated,
+// and leaves a row alone when no stored row has its key, as when MySQL
+// matched another unique key.
+func (t *Table[T]) reloadBatch(ctx context.Context, op string, batch []T, p upsertPlan) error {
+	output := t.upsertReadFields(p)
+	if len(output) == 0 {
+		return nil
+	}
+	for _, i := range p.keys {
+		if t.columns[i].flags&(autoFlag|readonlyFlag) != 0 {
+			return nil
+		}
+	}
+	d := t.db.dialect
+	targets := make(map[string][]int, len(batch))
+	var list strings.Builder
+	args := make([]any, 0, len(p.keys)*len(batch))
+	for i := range batch {
+		row := reflect.ValueOf(&batch[i]).Elem()
+		key, err := t.batchKey(row, p.keys)
+		if err != nil {
+			return wrap(op, t.name, classify(ErrInvalid, err))
+		}
+		if _, seen := targets[key]; !seen {
+			if len(args) != 0 {
+				list.WriteString(", ")
+			}
+			if len(p.keys) > 1 {
+				list.WriteByte('(')
+			}
+			for j := range p.keys {
+				if j != 0 {
+					list.WriteString(", ")
+				}
+				list.WriteString(d.placeholder(len(args) + j + 1))
+			}
+			if len(p.keys) > 1 {
+				list.WriteByte(')')
+			}
+			args = t.values(args, row, p.keys)
+		}
+		targets[key] = append(targets[key], i)
+	}
+	match := t.columnSQL(p.keys) + " IN ("
+	if len(p.keys) > 1 {
+		// Row values: SQLite takes a list of them only from VALUES.
+		match = "(" + t.columnSQL(p.keys) + ") IN ("
+		if d.engine == sqlite {
+			match += "VALUES "
+		}
+	}
+	returned := slices.Clone(p.keys)
+	for _, n := range output {
+		if !slices.Contains(returned, n) {
+			returned = append(returned, n)
+		}
+	}
+	query := "SELECT " + t.columnSQL(returned) + " FROM " + t.sqlName + " WHERE " + match + list.String() + ")"
+	return t.db.query(ctx, t.stmt(op, query), args, true, func(rows *sql.Rows) error {
+		var temp T
+		v := reflect.ValueOf(&temp).Elem()
+		for rows.Next() {
+			if err := t.scanFields(rows, v, returned); err != nil {
+				return err
+			}
+			key, err := t.batchKey(v, p.keys)
+			if err != nil {
+				return err
+			}
+			for _, i := range targets[key] {
+				row := reflect.ValueOf(&batch[i]).Elem()
+				for _, field := range output {
+					t.field(row, field).Set(t.field(v, field))
+				}
+			}
+		}
+		return rows.Err()
+	})
 }
 
 func (t *Table[T]) batchKey(row reflect.Value, key []int) (string, error) {
