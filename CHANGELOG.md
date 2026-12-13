@@ -7,6 +7,7 @@
 - `PoolConfig` sizes a connection pool from configuration, with tags for conf and YAML, checks its settings with `Validate` and opens the pool with `OpenPool`, whose errors never quote the URL. `Password` keeps the password out of the URL; `OpenPool` adds it. A zero size or duration means the default that its tag gives, also when the configuration is written in code, and a negative one turns the limit off. `Validate` names each invalid setting with veto, so conf reports it under its own key, such as `database.max_idle_conns`.
 - `Open` opens a pool from a `PoolConfig` and returns a DB that owns it, and `DB.Close` closes that pool. A DB from `New` still leaves its pools to the caller.
 - `Config.StrictMigrations` restores the old `Migrate` check described below.
+- `mysql.DSN` returns the go-sql-driver DSN of a `PoolConfig` with its `Password` set in it, so a MySQL password can come from a secret of its own; `OpenPool` adds a password only to a URL. Needs this cask release.
 
 ### Changed
 

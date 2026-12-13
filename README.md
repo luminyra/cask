@@ -93,6 +93,18 @@ outside UTC can be read back. MySQL counts changed rows, so `UpdateWhere`
 skips rows that already hold the new values unless the DSN sets
 `clientFoundRows=true`.
 
+A MySQL DSN such as `app@tcp(db:3306)/shop` is not a URL, so `OpenPool`
+cannot add `Password` to it. Let `mysql.DSN` do that, and open the result:
+
+```go
+dsn, err := mysql.DSN(cfg.Database)
+if err != nil {
+    return err
+}
+cfg.Database.URL, cfg.Database.Password = dsn, ""
+db, err := cask.Open("mysql", cfg.Database, cask.Config{Dialect: mysql.Dialect})
+```
+
 ## Behavior
 
 - Queries bind named values and require every mapped field to have a column.
