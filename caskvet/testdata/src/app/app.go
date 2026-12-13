@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"log/slog"
+	"net/http"
 	"time"
 
 	"github.com/luminyra/cask"
@@ -80,3 +81,56 @@ func (other) Tx(ctx context.Context, fn func(context.Context) error) error { ret
 func notCask(ctx context.Context) error {
 	return other{}.Tx(ctx, func(context.Context) error { return save(ctx, nil) })
 }
+
+type service struct {
+	ctx   context.Context
+	db    *cask.DB
+	users *cask.Table[user]
+}
+
+func (s *service) Context() context.Context { return s.ctx }
+
+func (s *service) withUser(ctx context.Context) context.Context { return ctx }
+
+type holder struct{ ctx context.Context }
+
+// Contexts reached through fields, package variables and methods.
+func (s *service) handle(w http.ResponseWriter, r *http.Request) {
+	u := &user{}
+	_ = s.db.Tx(r.Context(), func(ctx context.Context) error {
+		if err := s.users.Insert(r.Context(), u); err != nil { // want `r.Context\(\) returns a context from outside the transaction callback`
+			return err
+		}
+		if err := save(s.ctx, u); err != nil { // want `s.ctx comes from outside the transaction callback`
+			return err
+		}
+		if err := save((*s).ctx, u); err != nil { // want `\(\*s\).ctx comes from outside`
+			return err
+		}
+		if err := save(s.Context(), u); err != nil { // want `s.Context\(\) returns a context from outside`
+			return err
+		}
+		if err := save(contexts[0], u); err != nil { // want `contexts\[0\] comes from outside`
+			return err
+		}
+		// Derived from the callback's context, or declared inside it.
+		if err := save(s.withUser(ctx), u); err != nil {
+			return err
+		}
+		if err := save(r.WithContext(ctx).Context(), u); err != nil {
+			return err
+		}
+		h := holder{ctx: ctx}
+		if err := save(h.ctx, u); err != nil {
+			return err
+		}
+		local := []context.Context{ctx}
+		if err := save(local[0], u); err != nil {
+			return err
+		}
+		inner := r.WithContext(ctx)
+		return save(inner.Context(), u)
+	})
+}
+
+var contexts = []context.Context{context.Background()}

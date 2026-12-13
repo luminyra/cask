@@ -113,7 +113,9 @@ db, err := cask.Open("mysql", cfg.Database, cask.Config{Dialect: mysql.Dialect})
 - Transactions are carried by context. Name the callback parameter `ctx` so
   it shadows the outer context: a call given the outer context runs outside
   the transaction. Run `go tool caskvet ./...` to report such calls, after
-  `go get -tool github.com/luminyra/cask/caskvet/cmd/caskvet`.
+  `go get -tool github.com/luminyra/cask/caskvet/cmd/caskvet`. It also
+  reports outside contexts reached through fields, such as `s.ctx`, and
+  through methods, such as `r.Context()`.
   Serialization failures and deadlocks can retry the entire callback.
   Schedule external effects with `AfterCommit` or stage messages in
   dove/outbox with `TxOf`.

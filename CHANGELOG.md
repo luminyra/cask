@@ -16,6 +16,7 @@
 - A statement with more bound values than the dialect accepts, 32766 for SQLite and 65535 for PostgreSQL and MySQL, fails with `ErrInvalid` naming the count before it reaches the driver. This also applies to MySQL with `interpolateParams=true`, which cask cannot detect; the README gives workarounds.
 - `OpenPool` and `Open` report a driver that is not registered as such, suggesting the missing import.
 - Errors from operations without a table read `cask: open: ...` instead of `cask: query: open: ...`.
+- caskvet also reports contexts from outside a transaction callback reached through a field, element or package variable, such as `s.ctx`, and through a method of an outside value that returns a context without taking one, such as `r.Context()`.
 - An empty, non-nil `in` slice in a filter struct now matches no row, as an empty slice in `Args` already did, instead of leaving the condition out. `Find`, `First`, `Page`, `Count`, `Exists` and `Where` return nothing for it rather than every row the other conditions match. A nil slice, or a nil pointer to one, still leaves the condition out, and `omitzero` keeps treating only the nil slice as zero.
 
 ### Fixed
