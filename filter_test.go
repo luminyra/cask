@@ -3,6 +3,7 @@ package cask
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"database/sql/driver"
 	"encoding/base64"
 	"encoding/json/jsontext"
@@ -543,5 +544,34 @@ func TestOmitZeroFilters(t *testing.T) {
 		if _, err := tbl.Find(ctx, bad); !errors.Is(err, ErrInvalid) {
 			t.Error(bad, err)
 		}
+	}
+}
+
+// A sort field that can hold NULL is rejected before the query, whether or
+// not any row holds NULL, rather than failing on some pages or skipping rows.
+func TestPageRejectsNullableSortFields(t *testing.T) {
+	type ranked struct {
+		ID    int `db:",pk"`
+		Rank  *int
+		Score sql.NullInt64
+		Name  JSON[string]
+	}
+	db := sqliteDB(t, Config{})
+	ctx := t.Context()
+	mustExec(t, db, ctx, "CREATE TABLE ranked (id INTEGER PRIMARY KEY, rank INTEGER, score INTEGER, name TEXT)")
+	tbl := db.Table[ranked]("ranked")
+	one := 1
+	if err := tbl.InsertAll(ctx, []ranked{{ID: 1, Rank: &one, Score: sql.NullInt64{Int64: 1, Valid: true}}, {ID: 2}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"rank", "-rank", "score"} {
+		for _, filter := range []any{nil, Args{"id": 1}} {
+			if _, err := tbl.Page(ctx, filter, Order(key, "rank", "score"), Limit(1)); !errors.Is(err, ErrBadCursor) {
+				t.Errorf("%s %v: %v", key, filter, err)
+			}
+		}
+	}
+	if page, err := tbl.Page(ctx, nil, Order("name", "name"), Limit(1)); err != nil || len(page.Items) != 1 {
+		t.Fatal("non-nullable Valuer:", page, err)
 	}
 }

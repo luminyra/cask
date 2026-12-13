@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"time"
 
 	"github.com/luminyra/veto"
@@ -89,6 +90,9 @@ func (cfg PoolConfig) OpenPool(driver string) (*sql.DB, error) {
 	dsn, err := cfg.dsn()
 	if err != nil {
 		return nil, wrap("open", "", classify(ErrInvalid, err))
+	}
+	if !slices.Contains(sql.Drivers(), driver) {
+		return nil, wrap("open", "", classify(ErrInvalid, fmt.Errorf("driver %q is not registered (missing import?)", driver)))
 	}
 	pool, err := sql.Open(driver, dsn)
 	if err != nil {

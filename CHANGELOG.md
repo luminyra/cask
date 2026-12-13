@@ -11,6 +11,10 @@
 ### Changed
 
 - `Migrate` accepts applied migrations newer than every migration file, as when an older release restarts during a rolling deployment or is rolled back to, and logs a warning with `log/slog` naming them, once per process for each set of such migrations. It returned `ErrChecksum` before; set `Config.StrictMigrations` to keep that. An applied migration missing below the newest file is still `ErrChecksum`.
+- `Page` rejects a sort field that can hold NULL, a pointer or a `driver.Valuer` whose zero value is NULL such as `sql.NullString`, with `ErrBadCursor` before the query, as it already did for `fp.Option`. Before, such a column could fail a first page with `ErrBadCursor` when its last row was NULL, or skip NULL rows without an error.
+- A statement with more bound values than the dialect accepts, 32766 for SQLite and 65535 for PostgreSQL and MySQL, fails with `ErrInvalid` naming the count before it reaches the driver. This also applies to MySQL with `interpolateParams=true`, which cask cannot detect; the README gives workarounds.
+- `OpenPool` and `Open` report a driver that is not registered as such, suggesting the missing import.
+- Errors from operations without a table read `cask: open: ...` instead of `cask: query: open: ...`.
 - An empty, non-nil `in` slice in a filter struct now matches no row, as an empty slice in `Args` already did, instead of leaving the condition out. `Find`, `First`, `Page`, `Count`, `Exists` and `Where` return nothing for it rather than every row the other conditions match. A nil slice, or a nil pointer to one, still leaves the condition out, and `omitzero` keeps treating only the nil slice as zero.
 
 ### Fixed

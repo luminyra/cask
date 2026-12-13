@@ -64,16 +64,15 @@ func wrap(op, table string, cause error) error {
 	if cause == nil {
 		return nil
 	}
-	where := table
+	msg := "cask: " + op
 	attrs := make([]slog.Attr, 0, 3)
 	attrs = append(attrs, slog.String("cask.op", op))
-	if where == "" {
-		where = "query"
-	} else {
+	if table != "" {
+		msg = "cask: " + table + ": " + op
 		attrs = append(attrs, slog.String("cask.table", table))
 	}
 	if kind, ok := errors.AsType[sentinel](cause); ok {
 		attrs = append(attrs, errs.Code.Attr(kind.code))
 	}
-	return errs.Wrap(cause, "cask: "+where+": "+op, attrs...)
+	return errs.Wrap(cause, msg, attrs...)
 }

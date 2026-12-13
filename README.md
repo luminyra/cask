@@ -114,7 +114,9 @@ skips rows that already hold the new values unless the DSN sets
   Where `UpsertAll` cannot use RETURNING, on MySQL or with a generated
   primary key, it reads auto, created and version fields back by conflict
   key, unless the conflict key itself is generated.
-- Cursor pagination uses stable, non-nullable sort columns. Tokens carry
+- Cursor pagination uses stable, non-nullable sort columns. `Page` rejects a
+  sort field that can hold NULL, a pointer, `fp.Option` or a Valuer such as
+  `sql.NullString`, with `ErrBadCursor`, whatever the rows hold. Tokens carry
   sort keys and a table and order fingerprint. They are unsigned and should
   be treated as opaque.
 - Migrations are forward-only. Keep the names and bytes of applied files.
@@ -129,6 +131,13 @@ skips rows that already hold the new values unless the DSN sets
   The context a hook returns runs the statement; for begin, commit and
   rollback it is not used, so a transaction lasts as long as the context
   given to `Tx`.
+- A statement with more bound values than the dialect accepts, 32766 for
+  SQLite and 65535 otherwise, as a long `in` list can bind, fails with
+  `ErrInvalid` before it reaches the driver. cask cannot tell from the pool
+  whether a MySQL DSN sets `interpolateParams=true`, which lifts the server's
+  limit, so the check applies there too: split such a list into several
+  queries, or send that statement through `DB.Conn` or `DB.Pool`, which cask
+  does not check.
 
 ## Scope
 

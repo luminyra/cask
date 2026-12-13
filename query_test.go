@@ -213,3 +213,24 @@ func TestQueriesAndHooks(t *testing.T) {
 		t.Fatal("unbalanced hook")
 	}
 }
+
+// More bound values than the dialect takes fail as invalid input before the
+// driver sees them.
+func TestParameterLimit(t *testing.T) {
+	db := sqliteDB(t, Config{})
+	ctx := t.Context()
+	tbl := productTable(t, db)
+	ids := make([]int, SQLite.parameterLimit()+1)
+	for i := range ids {
+		ids[i] = i
+	}
+	if _, err := tbl.Find(ctx, Args{"id": ids}); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "32767 bound values exceed the sqlite limit of 32766") {
+		t.Fatal(err)
+	}
+	if _, err := tbl.DeleteWhere(ctx, Args{"id": ids}); !errors.Is(err, ErrInvalid) {
+		t.Fatal(err)
+	}
+	if rows, err := tbl.Find(ctx, Args{"id": ids[:len(ids)-1]}); err != nil || len(rows) != 0 {
+		t.Fatal(rows, err)
+	}
+}

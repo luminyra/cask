@@ -71,6 +71,11 @@ func TestPoolConfigOpenPoolHidesTheURL(t *testing.T) {
 	if !errors.Is(err, ErrInvalid) || strings.Contains(err.Error(), "hunter2") || !strings.Contains(err.Error(), `"no-such-driver"`) {
 		t.Fatalf("err = %v", err)
 	}
+	// A driver that was never imported says so, and an error without a
+	// table names only the operation.
+	if want := `cask: open: invalid input: driver "no-such-driver" is not registered (missing import?)`; err.Error() != want {
+		t.Fatalf("err = %v, want %s", err, want)
+	}
 }
 
 func TestPoolConfigValidate(t *testing.T) {

@@ -3,6 +3,7 @@ package cask
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql/driver"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json/jsontext"
@@ -67,18 +68,33 @@ func (t *Table[T]) Page(ctx context.Context, filter any, opts ...FindOption) (Pa
 	return Page[T]{Items: items[:limit], Next: token}, nil
 }
 
+// validateCursorOrder rejects sort columns whose field type can hold NULL,
+// whatever the rows hold: keyset conditions never match NULL, so a page
+// would skip those rows or fail to encode its cursor.
 func (t *Table[T]) validateCursorOrder(order []tableOrder) error {
 	for _, term := range order {
 		col := t.columns[term.index]
-		typ := col.typ
-		for typ.Kind() == reflect.Pointer {
-			typ = typ.Elem()
-		}
-		if _, optional := optionElement(typ); optional {
+		if nullableType(col.typ) {
 			return classify(ErrBadCursor, fmt.Errorf("nullable sort column %q", col.name))
 		}
 	}
 	return nil
+}
+
+// nullableType reports a pointer, an fp.Option, or a driver.Valuer whose
+// zero value is NULL, such as sql.NullString.
+func nullableType(typ reflect.Type) bool {
+	if typ.Kind() == reflect.Pointer {
+		return true
+	}
+	if _, optional := optionElement(typ); optional {
+		return true
+	}
+	if typ.Implements(valuerType) {
+		value, err := reflect.Zero(typ).Interface().(driver.Valuer).Value()
+		return err == nil && value == nil
+	}
+	return false
 }
 
 func (t *Table[T]) fingerprint(order []tableOrder) string {
