@@ -24,6 +24,8 @@ type DB struct {
 	now      func() time.Time
 	tables   sync.Map
 	owned    bool // Open opened the pool, and Close closes it.
+
+	strictMigrations bool
 }
 
 // Config configures a DB.
@@ -39,6 +41,11 @@ type Config struct {
 	Hook Hook
 	// Now returns the time written to created and updated columns. Nil uses time.Now.
 	Now func() time.Time
+	// StrictMigrations makes Migrate fail with ErrChecksum when the database
+	// has applied a migration newer than every migration file, as a newer
+	// release does. By default Migrate accepts that, so an older release can
+	// restart or be rolled back to, and logs a warning.
+	StrictMigrations bool
 }
 
 // New returns a DB on pool. The caller keeps ownership of all pools.
@@ -58,7 +65,7 @@ func New(pool *sql.DB, cfg Config) (*DB, error) {
 	if now == nil {
 		now = time.Now
 	}
-	return &DB{pool: pool, dialect: cfg.Dialect, replicas: slices.Clone(cfg.Replicas), retry: cfg.Retry, hook: cfg.Hook, now: now}, nil
+	return &DB{pool: pool, dialect: cfg.Dialect, replicas: slices.Clone(cfg.Replicas), retry: cfg.Retry, hook: cfg.Hook, now: now, strictMigrations: cfg.StrictMigrations}, nil
 }
 
 // Close closes the pool when [Open] opened it. On a DB from [New], whose

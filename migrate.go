@@ -10,11 +10,13 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"math"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -118,9 +120,13 @@ type migrationRecord struct {
 	finished       bool
 }
 
+// aheadWarned holds the sets of applied migrations newer than the files
+// that Migrate has warned about, so a process warns once for each.
+var aheadWarned sync.Map
+
 const migrationHistory = "SELECT version, name, checksum, finished_at IS NOT NULL FROM cask_migrations ORDER BY version"
 
-func pendingMigrations(ctx context.Context, q Querier, scripts []migrationScript) (_ []migrationScript, err error) {
+func (db *DB) pendingMigrations(ctx context.Context, q Querier, scripts []migrationScript) (_ []migrationScript, err error) {
 	rows, err := q.QueryContext(ctx, migrationHistory)
 	if err != nil {
 		return nil, err
@@ -147,11 +153,20 @@ func pendingMigrations(ctx context.Context, q Querier, scripts []migrationScript
 
 	available := make(map[int64]migrationScript, len(scripts))
 	applied := make(map[int64]bool, len(records))
+	newest := int64(math.MinInt64)
 	for _, script := range scripts {
 		available[script.Version] = script
+		newest = max(newest, script.Version)
 	}
+	var ahead []string
 	for _, record := range records {
 		got, exists := available[record.version]
+		if !exists && record.version > newest && !db.strictMigrations {
+			// A newer release applied it: this one is older, restarting
+			// during a rolling deployment or rolled back.
+			ahead = append(ahead, record.name)
+			continue
+		}
 		if !exists {
 			return nil, classify(ErrChecksum, fmt.Errorf("applied version %d (%s) is missing from the filesystem", record.version, record.name))
 		}
@@ -173,11 +188,22 @@ func pendingMigrations(ctx context.Context, q Querier, scripts []migrationScript
 		}
 		pending = append(pending, script)
 	}
+	if len(ahead) != 0 {
+		if _, warned := aheadWarned.LoadOrStore(strings.Join(ahead, "\x00"), true); !warned {
+			slog.WarnContext(ctx, "cask: the database has migrations newer than the migration files", "cask.migrations", ahead)
+		}
+	}
 	return pending, nil
 }
 
 // Migrate applies migration files that have not run yet. Call it on the
 // primary outside an application transaction.
+//
+// An applied migration whose file is missing fails with ErrChecksum, unless
+// its version is newer than every file, as when an older release restarts
+// after a newer one migrated the database, or is rolled back to. Migrate
+// then goes on, logging a warning the first time the process meets that set
+// of migrations, or fails if Config.StrictMigrations is set.
 func (db *DB) Migrate(ctx context.Context, files fs.FS) error {
 	if db.TxOf(ctx) != nil {
 		return wrap("migrate", "", classify(ErrInvalid, errors.New("migration inside application transaction")))
@@ -231,7 +257,7 @@ func (db *DB) migrateLocked(ctx context.Context, conn *sql.Conn, scripts []migra
 	if _, err := conn.ExecContext(ctx, db.dialect.migrationsDDL()); err != nil {
 		return err
 	}
-	pending, err := pendingMigrations(ctx, conn, scripts)
+	pending, err := db.pendingMigrations(ctx, conn, scripts)
 	if err != nil {
 		return err
 	}
@@ -340,7 +366,7 @@ func (db *DB) migrateSQLiteStep(ctx context.Context, conn *sql.Conn, scripts []m
 	if _, err := conn.ExecContext(ctx, db.dialect.migrationsDDL()); err != nil {
 		return false, err
 	}
-	list, err := pendingMigrations(ctx, conn, scripts)
+	list, err := db.pendingMigrations(ctx, conn, scripts)
 	if err != nil {
 		return false, err
 	}

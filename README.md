@@ -119,7 +119,11 @@ skips rows that already hold the new values unless the DSN sets
   be treated as opaque.
 - Migrations are forward-only. Keep the names and bytes of applied files.
   When nontransactional DDL partially applies, inspect the schema before
-  repairing the unfinished migration record.
+  repairing the unfinished migration record. An older release whose files
+  stop before the newest applied migration still starts, with a warning
+  once per process,
+  so rolling deployments and rollbacks work; set `Config.StrictMigrations`
+  to refuse instead.
 - The configured hook observes SQL templates and completion errors.
   Keep parameter values out of the SQL template. A panic in a hook propagates.
   The context a hook returns runs the statement; for begin, commit and

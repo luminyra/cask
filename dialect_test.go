@@ -139,7 +139,7 @@ func migrationCatalogueError(t *testing.T, kind error) error {
 		t.Fatal(err)
 	}
 	if kind == ErrChecksum {
-		return db.Migrate(ctx, migrationFiles(nil))
+		return db.Migrate(ctx, migrationFiles(map[string]string{"2_applied.sql": "CREATE TABLE markers (id INTEGER, note TEXT);"}))
 	}
 	maps.Copy(files, migrationFiles(map[string]string{"1_earlier.sql": "SELECT 1;"}))
 	return db.Migrate(ctx, files)

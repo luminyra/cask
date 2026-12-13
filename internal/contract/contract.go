@@ -97,7 +97,21 @@ func Run(t *testing.T, cfg cask.Config, pool *sql.DB) {
 			t.Fatal(err)
 		}
 		delete(files, "2_late.sql")
-		if err := db.Migrate(ctx, fstest.MapFS{"1_contract.sql": files["1_contract.sql"]}); !errors.Is(err, cask.ErrChecksum) {
+		// An older release lacks the newest file: it starts unless strict.
+		older := fstest.MapFS{"1_contract.sql": files["1_contract.sql"]}
+		if err := db.Migrate(ctx, older); err != nil {
+			t.Fatal(err)
+		}
+		strictCfg := cfg
+		strictCfg.StrictMigrations = true
+		strict, err := cask.New(pool, strictCfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := strict.Migrate(ctx, older); !errors.Is(err, cask.ErrChecksum) {
+			t.Fatal(err)
+		}
+		if err := db.Migrate(ctx, fstest.MapFS{"3_next.sql": files["3_next.sql"]}); !errors.Is(err, cask.ErrChecksum) {
 			t.Fatal(err)
 		}
 		files["4_dirty.sql"] = &fstest.MapFile{Data: []byte("-- cask:no-transaction\nSELECT 1; SELECT from_invalid_table FROM cask_missing_table;")}

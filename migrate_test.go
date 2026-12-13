@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -108,9 +109,26 @@ func TestMigrateSQLite(t *testing.T) {
 	delete(files, "2_late.sql")
 	old := files["3_add.sql"]
 	delete(files, "3_add.sql")
-	if err := db.Migrate(ctx, files); !errors.Is(err, ErrChecksum) {
+	// An older release lacks the newest file: it starts unless strict.
+	if err := db.Migrate(ctx, files); err != nil {
+		t.Fatal("older release:", err)
+	}
+	strict, err := New(db.Pool(), Config{Dialect: SQLite, StrictMigrations: true})
+	if err != nil {
 		t.Fatal(err)
 	}
+	if err := strict.Migrate(ctx, files); !errors.Is(err, ErrChecksum) {
+		t.Fatal(err)
+	}
+	// A file missing below the newest one was deleted.
+	files["3_add.sql"] = old
+	first := files["1_create.sql"]
+	delete(files, "1_create.sql")
+	if err := db.Migrate(ctx, files); !errors.Is(err, ErrChecksum) || !strings.Contains(err.Error(), "1_create.sql") {
+		t.Fatal(err)
+	}
+	files["1_create.sql"] = first
+	delete(files, "3_add.sql")
 	files["3_renamed.sql"] = old
 	if err := db.Migrate(ctx, files); !errors.Is(err, ErrChecksum) || !strings.Contains(err.Error(), "3_renamed.sql") {
 		t.Fatalf("renamed migration: %v", err)
@@ -190,3 +208,45 @@ func TestConcurrentSQLiteMigrations(t *testing.T) {
 		t.Fatal(n, err)
 	}
 }
+
+// The same newer migrations are reported once per process, however often
+// Migrate meets them.
+func TestMigrateWarnsOnceAboutNewerMigrations(t *testing.T) {
+	var buf strings.Builder
+	var mu sync.Mutex
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(writerFunc(func(p []byte) (int, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		return buf.Write(p)
+	}), nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	ctx := t.Context()
+	db := sqliteDB(t, Config{})
+	newer := migrationFiles(map[string]string{"1_warn_once.sql": "SELECT 1;", "2_warn_once_newer.sql": "SELECT 2;", "3_warn_once_newest.sql": "SELECT 3;"})
+	if err := db.Migrate(ctx, newer); err != nil {
+		t.Fatal(err)
+	}
+	older := migrationFiles(map[string]string{"1_warn_once.sql": "SELECT 1;"})
+	for range 3 {
+		if err := db.Migrate(ctx, older); err != nil {
+			t.Fatal(err)
+		}
+	}
+	other := sqliteDB(t, Config{})
+	if err := other.Migrate(ctx, newer); err != nil {
+		t.Fatal(err)
+	}
+	if err := other.Migrate(ctx, older); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if n := strings.Count(buf.String(), "newer than the migration files"); n != 1 || !strings.Contains(buf.String(), "2_warn_once_newer.sql 3_warn_once_newest.sql") {
+		t.Fatalf("%d warnings:\n%s", n, buf.String())
+	}
+}
+
+type writerFunc func([]byte) (int, error)
+
+func (f writerFunc) Write(p []byte) (int, error) { return f(p) }

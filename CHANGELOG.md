@@ -6,9 +6,11 @@
 
 - `PoolConfig` sizes a connection pool from configuration, with tags for conf and YAML, checks its settings with `Validate` and opens the pool with `OpenPool`, whose errors never quote the URL. `Password` keeps the password out of the URL; `OpenPool` adds it. A zero size or duration means the default that its tag gives, also when the configuration is written in code, and a negative one turns the limit off. `Validate` names each invalid setting with veto, so conf reports it under its own key, such as `database.max_idle_conns`.
 - `Open` opens a pool from a `PoolConfig` and returns a DB that owns it, and `DB.Close` closes that pool. A DB from `New` still leaves its pools to the caller.
+- `Config.StrictMigrations` restores the old `Migrate` check described below.
 
 ### Changed
 
+- `Migrate` accepts applied migrations newer than every migration file, as when an older release restarts during a rolling deployment or is rolled back to, and logs a warning with `log/slog` naming them, once per process for each set of such migrations. It returned `ErrChecksum` before; set `Config.StrictMigrations` to keep that. An applied migration missing below the newest file is still `ErrChecksum`.
 - An empty, non-nil `in` slice in a filter struct now matches no row, as an empty slice in `Args` already did, instead of leaving the condition out. `Find`, `First`, `Page`, `Count`, `Exists` and `Where` return nothing for it rather than every row the other conditions match. A nil slice, or a nil pointer to one, still leaves the condition out, and `omitzero` keeps treating only the nil slice as zero.
 
 ### Fixed
