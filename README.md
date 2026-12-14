@@ -115,7 +115,9 @@ db, err := cask.Open("mysql", cfg.Database, cask.Config{Dialect: mysql.Dialect})
   the transaction. Run `go tool caskvet ./...` to report such calls, after
   `go get -tool github.com/luminyra/cask/caskvet/cmd/caskvet`. It also
   reports outside contexts reached through fields, such as `s.ctx`, and
-  through methods, such as `r.Context()`.
+  through methods, such as `r.Context()`. Pass `-tags`, as in
+  `go tool caskvet -tags=integration ./...`, to check files behind build
+  constraints.
   Serialization failures and deadlocks can retry the entire callback.
   Schedule external effects with `AfterCommit` or stage messages in
   dove/outbox with `TxOf`.

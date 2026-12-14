@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- caskvet applies its `-tags` flag, as in `go tool caskvet -tags=integration ./...`. Before, the flag was accepted but ignored, so files behind build constraints were not checked unless the tags were set in `GOFLAGS`. Tags in `GOFLAGS` still apply, and `-tags` replaces them as it does for `go build`.
+
 ## [0.3.0] - 2026-12-14
 
 Released as `v0.3.0`, `caskvet/v0.2.0` and `mysql/v0.2.0`.
