@@ -10,9 +10,13 @@ import (
 type Class int
 
 const (
-	Other     Class = iota
-	Conflict        // Unique or primary key violation.
-	Retryable       // Serialization failure, deadlock or busy database.
+	// Other is an error the dialect does not classify.
+	Other Class = iota
+	// Conflict is a unique or primary key violation.
+	Conflict
+	// Retryable is a serialization failure or deadlock, or a busy database.
+	// The transaction may succeed if it is run again.
+	Retryable
 )
 
 type engine uint8
