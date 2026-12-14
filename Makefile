@@ -54,7 +54,7 @@ bench: ## Benchmark the core package
 	$(GO) test -run='^$$' -bench=. -benchmem -count=$(COUNT) .
 
 bench-pg: ## Benchmark against handwritten SQL on a disposable PostgreSQL server
-	GO="$(GO)" COUNT="$(COUNT)" ./bench-pg.sh
+	GO="$(GO)" COUNT="$(COUNT)" ./scripts/bench-pg.sh
 
 integration: ## Run the SQLite, PostgreSQL and MySQL contracts
-	GO="$(GO)" ./integration.sh
+	GO="$(GO)" ./scripts/integration.sh

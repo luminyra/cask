@@ -15,5 +15,5 @@ until docker exec "$pg" pg_isready -h 127.0.0.1 -U postgres -d cask >/dev/null 2
     sleep 1
 done
 export POSTGRES_DSN="postgres://postgres:test@$pg_host/cask?sslmode=disable"
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/.."
 "${GO:-go}" test -tags=benchpg -run '^$' -bench '^BenchmarkPostgres$' -benchmem -count="${COUNT:-8}" -benchtime="${BENCHTIME:-1s}" .

@@ -21,7 +21,7 @@ until docker exec "$pg" pg_isready -h 127.0.0.1 -U postgres -d cask >/dev/null 2
 done
 export POSTGRES_DSN="postgres://postgres:test@$pg_host/cask?sslmode=disable"
 export MYSQL_DSN="root:test@tcp($my_host)/cask?parseTime=true&loc=UTC"
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/.."
 "${GO:-go}" test -race -count=1 -tags=integration -run '^TestIntegration' -v ./...
 (cd mysql && "${GO:-go}" test -race -count=1 -tags=integration -run '^TestIntegration' -v ./...)
 if [ "${GOWORK:-off}" != off ]; then
