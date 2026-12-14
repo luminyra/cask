@@ -1,6 +1,8 @@
 # Changelog
 
-## [Unreleased]
+## [caskvet 0.2.1] - 2026-12-15
+
+Released as `caskvet/v0.2.1`.
 
 ### Fixed
 
