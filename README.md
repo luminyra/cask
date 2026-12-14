@@ -1,4 +1,4 @@
-<img align="right" src="https://images.luminyra.dev/luminyra/github/cask/logo.webp" alt="A teal wooden cask with brass hoops and a cream inventory label." width="96" height="96">
+<img align="right" src="https://images.luminyra.dev/luminyra/github/cask/logo-v4.webp" alt="A record tucked into a barrel." width="96" height="96">
 
 # cask
 
@@ -9,7 +9,7 @@ typed CRUD, batching, filtering and cursor pagination. SQL migrations use
 versioned files and record their checksums in the database.
 
 <p align="center">
-  <img src="https://images.luminyra.dev/luminyra/github/cask/cover.webp" alt="A teal cask with brass hoops stands beside an open ledger and two record cards." width="640">
+  <img src="https://images.luminyra.dev/luminyra/github/cask/cover-v4.webp" alt="Three index cards sit inside an open wooden cask." width="640">
 </p>
 
 ## Quickstart
@@ -58,7 +58,7 @@ func check(err error) {
 ```
 
 <p align="center">
-  <a href="https://images.luminyra.dev/luminyra/github/cask/demo.webp"><img src="https://images.luminyra.dev/luminyra/github/cask/demo.webp" alt="Bind 1 to the named SQL parameter @id and read a typed User with ID 1 and name Ada." width="760"></a>
+  <a href="https://images.luminyra.dev/luminyra/github/cask/demo-v4.webp"><img src="https://images.luminyra.dev/luminyra/github/cask/demo-v4.webp" alt="Bind 1 to @id and read a User with ID 1 and name Ada." width="760"></a>
 </p>
 
 In a service, put a `cask.PoolConfig` in the configuration and let `cask.Open`
