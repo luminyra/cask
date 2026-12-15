@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Update recency on scan plan hits and fail fast on invalid plan cache configuration.
+
 - Bound the scan plan cache and escape LIKE patterns independently of MySQL backslash settings.
 
 - Byte-slice comparisons retain their predicate for empty and nil values.

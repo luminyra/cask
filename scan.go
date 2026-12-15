@@ -1,14 +1,16 @@
 package cask
 
 import (
+	"context"
 	"database/sql"
 	"database/sql/driver"
 	"fmt"
-	"github.com/luminyra/memo"
 	"reflect"
 	"strings"
 	"time"
 	"uuid"
+
+	"github.com/luminyra/memo"
 )
 
 var (
@@ -59,11 +61,11 @@ type scanKey struct {
 	columns string
 }
 
-var scanPlans, _ = memo.New(memo.Config[scanKey, *scanPlan]{Capacity: 1024, Shards: 1})
+var scanPlans = mustPlanCache(memo.Config[scanKey, *scanPlan]{Capacity: 1024, Shards: 1})
 
 func planScan(t reflect.Type, columns []string) (*scanPlan, error) {
 	key := scanKey{t, strings.Join(columns, "\x00")}
-	if cached, found := scanPlans.Peek(key); found {
+	if cached, found, _ := scanPlans.Get(context.Background(), key); found {
 		return cached, nil
 	}
 	p, err := makeScanPlan(t, columns)

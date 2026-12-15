@@ -42,7 +42,14 @@ type queryKey struct {
 var queries = newQueryCache()
 
 func newQueryCache() *memo.Cache[queryKey, *queryPlan] {
-	cache, _ := memo.New(memo.Config[queryKey, *queryPlan]{Capacity: 1024})
+	return mustPlanCache(memo.Config[queryKey, *queryPlan]{Capacity: 1024})
+}
+
+func mustPlanCache[K comparable, V any](cfg memo.Config[K, V]) *memo.Cache[K, V] {
+	cache, err := memo.New(cfg)
+	if err != nil {
+		panic(err)
+	}
 	return cache
 }
 
