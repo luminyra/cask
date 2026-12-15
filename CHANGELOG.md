@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-15
+
+Released as `v0.4.1`.
+
 - Poll the PostgreSQL migration lock without retaining a snapshot while waiting. This avoids a deadlock with concurrent index builds. Upgrade all migrators or start one at a time.
 
 ## [0.4.0] - 2026-12-15
