@@ -575,3 +575,22 @@ func TestPageRejectsNullableSortFields(t *testing.T) {
 		t.Fatal("non-nullable Valuer:", page, err)
 	}
 }
+
+func TestByteFilter(t *testing.T) {
+	db := sqliteDB(t, Config{})
+	ctx := t.Context()
+	mustExec(t, db, ctx, "CREATE TABLE hashes (id INTEGER PRIMARY KEY, hash BLOB)")
+	mustExec(t, db, ctx, "INSERT INTO hashes VALUES (1,x'ff'),(2,x'')")
+	type row struct {
+		ID   int `db:",pk"`
+		Hash []byte
+	}
+	type byHash struct{ Hash []byte }
+	tbl := db.Table[row]("hashes")
+	if r, err := tbl.First(ctx, byHash{[]byte{}}); err != nil || r.ID != 2 {
+		t.Errorf("empty: %v %v", r, err)
+	}
+	if r, err := tbl.First(ctx, byHash{}); !errors.Is(err, ErrNotFound) {
+		t.Errorf("nil: %v %v", r, err)
+	}
+}

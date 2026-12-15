@@ -272,9 +272,9 @@ func (p filterPlan) append(b *statementBuilder, v reflect.Value, prefix string) 
 		for value.Kind() == reflect.Pointer && !value.IsNil() {
 			value = value.Elem()
 		}
-		// A nil slice leaves the condition out. An empty, non-nil in list
+		// Only a nil in list omits the condition. Byte comparisons bind scalars. An empty, non-nil in list
 		// matches no row, as it does in Args, so it cannot widen a bulk write.
-		if value.Kind() == reflect.Pointer || value.Kind() == reflect.Slice && (value.IsNil() || value.Len() == 0 && c.operator != "in") {
+		if value.Kind() == reflect.Pointer || c.operator == "in" && value.Kind() == reflect.Slice && value.IsNil() {
 			continue
 		}
 		if c.useOption && value.Interface().(interface{ IsNone() bool }).IsNone() {
