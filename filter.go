@@ -294,7 +294,7 @@ func (p filterPlan) append(b *statementBuilder, v reflect.Value, prefix string) 
 }
 
 var comparison = map[string]string{"eq": " = ", "ne": " <> ", "lt": " < ", "lte": " <= ", "gt": " > ", "gte": " >= "}
-var likeEscapes = strings.NewReplacer("\\", "\\\\", "%", "\\%", "_", "\\_")
+var likeEscapes = strings.NewReplacer("!", "!!", "%", "!%", "_", "!_")
 
 func (c condition) append(b *statementBuilder, value reflect.Value) error {
 	if op, ok := comparison[c.operator]; ok {
@@ -352,11 +352,7 @@ func (c condition) append(b *statementBuilder, value reflect.Value) error {
 			b.bind(text)
 			b.WriteByte(')')
 		}
-		if b.dialect.engine == mysql {
-			b.WriteString(` ESCAPE '\\'`)
-		} else {
-			b.WriteString(` ESCAPE '\'`)
-		}
+		b.WriteString(" ESCAPE '!'")
 	}
 	return nil
 }

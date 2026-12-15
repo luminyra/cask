@@ -4,9 +4,9 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"fmt"
+	"github.com/luminyra/memo"
 	"reflect"
 	"strings"
-	"sync"
 	"time"
 	"uuid"
 )
@@ -59,19 +59,19 @@ type scanKey struct {
 	columns string
 }
 
-var scanPlans sync.Map
+var scanPlans, _ = memo.New(memo.Config[scanKey, *scanPlan]{Capacity: 1024, Shards: 1})
 
 func planScan(t reflect.Type, columns []string) (*scanPlan, error) {
 	key := scanKey{t, strings.Join(columns, "\x00")}
-	if cached, found := scanPlans.Load(key); found {
-		return cached.(*scanPlan), nil
+	if cached, found := scanPlans.Peek(key); found {
+		return cached, nil
 	}
 	p, err := makeScanPlan(t, columns)
 	if err != nil {
 		return nil, err
 	}
-	actual, _ := scanPlans.LoadOrStore(key, p)
-	return actual.(*scanPlan), nil
+	scanPlans.Set(key, p)
+	return p, nil
 }
 
 type namedField struct {

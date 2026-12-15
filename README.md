@@ -12,6 +12,8 @@ versioned files and record their checksums in the database.
   <img src="https://images.luminyra.dev/luminyra/github/cask/cover-v4.webp" alt="Three index cards sit inside an open wooden cask." width="640">
 </p>
 
+LIKE filters use `!` as the escape character on all dialects, including MySQL with `NO_BACKSLASH_ESCAPES`. The shared result scan cache holds up to 1,024 plans.
+
 Struct filters bind `[]byte` comparisons as scalar values. An empty slice binds an empty blob and a nil slice binds SQL NULL. Use the `null` operator to match NULL. For `in`, nil omits the condition and an empty list matches nothing.
 
 ## Quickstart

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Bound the scan plan cache and escape LIKE patterns independently of MySQL backslash settings.
+
 - Byte-slice comparisons retain their predicate for empty and nil values.
 
 ## [caskvet 0.2.1] - 2026-12-15

@@ -594,3 +594,30 @@ func TestByteFilter(t *testing.T) {
 		t.Errorf("nil: %v %v", r, err)
 	}
 }
+
+func TestPortableLikeEscape(t *testing.T) {
+	for _, d := range []Dialect{MySQL(nil), Postgres, SQLite} {
+		f := struct {
+			Name string `db:"name,contains"`
+		}{`!%_\`}
+		sql, args, err := bindSQL(t.Context(), d, "SELECT 1 WHERE @p", []any{Args{"p": Where(f)}})
+		if err != nil || !strings.Contains(sql, " ESCAPE '!'") || len(args) != 1 || args[0] != `%!!!%!_\%` {
+			t.Errorf("%s %v %v", sql, args, err)
+		}
+	}
+}
+func TestBoundedScanPlans(t *testing.T) {
+	typ := reflect.TypeFor[int]()
+	first, err := planScan(typ, []string{"first"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 4096 {
+		if _, err := planScan(typ, []string{string(rune(i + 100))}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if p, _ := planScan(typ, []string{"first"}); p == first {
+		t.Error("old scan plan never evicted")
+	}
+}
