@@ -118,7 +118,8 @@ func TestMigrationConnectionLifetime(t *testing.T) {
 		hooks   string
 	}{
 		{"postgres completes and unlocks", Postgres, nil, []driverStep{
-			{prefix: "SELECT pg_advisory_lock", check: func(args []driver.NamedValue) {
+			{prefix: "SELECT pg_try_advisory_lock", rows: oneDriverRow(false)},
+			{prefix: "SELECT pg_try_advisory_lock", rows: oneDriverRow(true), check: func(args []driver.NamedValue) {
 				if len(args) != 1 || args[0].Value != migrationLockKey {
 					t.Errorf("advisory key = %v", args)
 				}
@@ -128,7 +129,7 @@ func TestMigrationConnectionLifetime(t *testing.T) {
 			{prefix: "SELECT pg_advisory_unlock", rows: oneDriverRow(true)},
 		}, "lock,begin,commit,migrate,lock"},
 		{"postgres rollback and failed unlock", Postgres, failure, []driverStep{
-			{prefix: "SELECT pg_advisory_lock"}, {prefix: "CREATE TABLE"}, {prefix: "SELECT version", rows: &scriptRows{}},
+			{prefix: "SELECT pg_try_advisory_lock", rows: oneDriverRow(true)}, {prefix: "CREATE TABLE"}, {prefix: "SELECT version", rows: &scriptRows{}},
 			{prefix: "begin"}, {prefix: "SELECT 1;", err: failure}, {prefix: "rollback"},
 			{prefix: "SELECT pg_advisory_unlock", rows: oneDriverRow(false)},
 		}, "lock,begin,rollback,migrate,lock"},
@@ -150,11 +151,11 @@ func TestMigrationConnectionLifetime(t *testing.T) {
 			{prefix: "SELECT GET_LOCK", rows: oneDriverRow(nil)},
 		}, "lock"},
 		{"postgres metadata error unlocks", Postgres, failure, []driverStep{
-			{prefix: "SELECT pg_advisory_lock"}, {prefix: "CREATE TABLE", err: failure},
+			{prefix: "SELECT pg_try_advisory_lock", rows: oneDriverRow(true)}, {prefix: "CREATE TABLE", err: failure},
 			{prefix: "SELECT pg_advisory_unlock", rows: oneDriverRow(true)},
 		}, "lock,lock"},
 		{"postgres begin error unlocks", Postgres, failure, []driverStep{
-			{prefix: "SELECT pg_advisory_lock"}, {prefix: "CREATE TABLE"}, {prefix: "SELECT version", rows: &scriptRows{}},
+			{prefix: "SELECT pg_try_advisory_lock", rows: oneDriverRow(true)}, {prefix: "CREATE TABLE"}, {prefix: "SELECT version", rows: &scriptRows{}},
 			{prefix: "begin", err: failure}, {prefix: "SELECT pg_advisory_unlock", rows: oneDriverRow(true)},
 		}, "lock,begin,migrate,lock"},
 	} {

@@ -271,7 +271,7 @@ func (db *DB) migrateLocked(ctx context.Context, conn *sql.Conn, scripts []migra
 
 func (db *DB) migrationLock(ctx context.Context, conn *sql.Conn, acquire bool) (err error) {
 	mysql := db.dialect.engine == mysql
-	query := "SELECT pg_advisory_lock($1)"
+	query := "SELECT pg_try_advisory_lock($1)"
 	if mysql {
 		query = "SELECT GET_LOCK('cask_migrate', ?)"
 	}
@@ -286,8 +286,20 @@ func (db *DB) migrationLock(ctx context.Context, conn *sql.Conn, acquire bool) (
 		defer func() { done(err) }()
 	}
 	if !mysql && acquire {
-		_, err = conn.ExecContext(ctx, query, migrationLockKey)
-		return err
+		// A blocking SELECT holds a snapshot while waiting for the migrator,
+		// which can itself be waiting for that snapshot in CREATE INDEX
+		// CONCURRENTLY. End each statement before waiting on the client.
+		for {
+			var locked bool
+			if err := conn.QueryRowContext(ctx, query, migrationLockKey).Scan(&locked); err != nil || locked {
+				return err
+			}
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(100 * time.Millisecond):
+			}
+		}
 	}
 	var result sql.NullBool
 	switch {

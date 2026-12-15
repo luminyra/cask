@@ -140,6 +140,10 @@ db, err := cask.Open("mysql", cfg.Database, cask.Config{Dialect: mysql.Dialect})
   sort keys and a table and order fingerprint. They are unsigned and should
   be treated as opaque.
 - Migrations are forward-only. Keep the names and bytes of applied files.
+  PostgreSQL migration waiters retry the session lock every 100 ms outside
+  a transaction so concurrent index builds can finish. A context deadline
+  bounds the wait. Upgrade all migrating instances before starting a
+  concurrent index build, or run one migrator at a time.
   When nontransactional DDL partially applies, inspect the schema before
   repairing the unfinished migration record. An older release whose files
   stop before the newest applied migration still starts, with a warning
