@@ -200,7 +200,7 @@ which accounts for most of its difference.
 ## Development
 
 Run `make check` to verify the core, MySQL and caskvet modules. Run
-`make integration` to test SQLite and disposable PostgreSQL 16 and
-MySQL 8.4 containers. In the Luminyra workspace the integration target
+`make integration` to test SQLite and disposable PostgreSQL 18.7 and
+MySQL 8.4.13 containers. In the Luminyra workspace the integration target
 also runs a dove/outbox transaction contract on each database. Run
 `make bench` for the SQLite benchmarks and `make bench-pg` for PostgreSQL.
