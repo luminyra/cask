@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-15
+
+Released as `v0.4.0`.
+
 - Update recency on scan plan hits and fail fast on invalid plan cache configuration.
 
 - Bound the scan plan cache and escape LIKE patterns independently of MySQL backslash settings.
