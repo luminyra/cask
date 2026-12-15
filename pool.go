@@ -12,7 +12,7 @@ import (
 )
 
 // PoolConfig sizes a connection pool. Its tags let github.com/luminyra/conf
-// and YAML decoders fill it; nest it in a service's configuration under
+// and TOML decoders fill it; nest it in a service's configuration under
 // env:"DATABASE" to read DATABASE_URL, DATABASE_MAX_OPEN_CONNS and so on.
 //
 // A zero size or duration means its default, the same whether the config
@@ -22,23 +22,23 @@ type PoolConfig struct {
 	// URL is the data source name the driver opens, such as
 	// postgres://user:password@host/db. It is secret: it usually holds a
 	// password.
-	URL string `yaml:"url" json:"url" env:"URL" required:"true" secret:"true" usage:"database connection URL"`
+	URL string `toml:"url" json:"url" env:"URL" required:"true" secret:"true" usage:"database connection URL"`
 	// Password, when set, is the database password, so that URL need not
 	// hold it. URL must then be a URL with a user, such as
 	// postgres://user@host/db, and Open adds the password to it.
-	Password string `yaml:"password" json:"password" env:"PASSWORD" secret:"true" usage:"database password, added to the URL"`
+	Password string `toml:"password" json:"password" env:"PASSWORD" secret:"true" usage:"database password, added to the URL"`
 	// MaxOpenConns caps the open connections. Zero means 20; negative,
 	// no cap.
-	MaxOpenConns int `yaml:"max_open_conns" json:"max_open_conns" env:"MAX_OPEN_CONNS" default:"20" usage:"most open connections; negative for no cap"`
+	MaxOpenConns int `toml:"max_open_conns" json:"max_open_conns" env:"MAX_OPEN_CONNS" default:"20" usage:"most open connections; negative for no cap"`
 	// MaxIdleConns caps the idle connections kept for reuse. Zero means
 	// 10, or MaxOpenConns when that is lower; negative keeps none.
-	MaxIdleConns int `yaml:"max_idle_conns" json:"max_idle_conns" env:"MAX_IDLE_CONNS" usage:"most idle connections kept; zero for 10 or max_open_conns if lower, negative for none"`
+	MaxIdleConns int `toml:"max_idle_conns" json:"max_idle_conns" env:"MAX_IDLE_CONNS" usage:"most idle connections kept; zero for 10 or max_open_conns if lower, negative for none"`
 	// ConnMaxLifetime closes a connection this long after it opened.
 	// Zero means 30 minutes; negative keeps it open.
-	ConnMaxLifetime time.Duration `yaml:"conn_max_lifetime" json:"conn_max_lifetime" env:"CONN_MAX_LIFETIME" default:"30m" usage:"how long a connection is reused; negative for no limit"`
+	ConnMaxLifetime time.Duration `toml:"conn_max_lifetime" json:"conn_max_lifetime" env:"CONN_MAX_LIFETIME" default:"30m" usage:"how long a connection is reused; negative for no limit"`
 	// ConnMaxIdleTime closes a connection idle this long. Zero or negative
 	// keeps it.
-	ConnMaxIdleTime time.Duration `yaml:"conn_max_idle_time" json:"conn_max_idle_time" env:"CONN_MAX_IDLE_TIME" usage:"how long an idle connection is kept; zero for no limit"`
+	ConnMaxIdleTime time.Duration `toml:"conn_max_idle_time" json:"conn_max_idle_time" env:"CONN_MAX_IDLE_TIME" usage:"how long an idle connection is kept; zero for no limit"`
 }
 
 const (

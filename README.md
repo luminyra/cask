@@ -67,12 +67,12 @@ func check(err error) {
 
 In a service, put a `cask.PoolConfig` in the configuration and let `cask.Open`
 open the pool and the DB on it in one step. Its tags work with
-`github.com/luminyra/conf` and YAML decoders, `Open` checks the settings, and
+`github.com/luminyra/conf` and TOML decoders, `Open` checks the settings, and
 its errors never quote the URL. The DB owns the pool, and `Close` closes it:
 
 ```go
 type Config struct {
-    Database cask.PoolConfig `yaml:"database"`
+    Database cask.PoolConfig `toml:"database"`
 }
 
 db, err := cask.Open("pgx", cfg.Database, cask.Config{Dialect: cask.Postgres})
@@ -83,11 +83,11 @@ that `New` shares with other code. A zero size or duration means its default,
 whether the configuration came from conf or from code; a negative one turns the
 limit off.
 
-```yaml
-database:
-  url: postgres://app@db:5432/app
-  password: s3cret # optional: added to the URL, and hidden in logs
-  max_open_conns: 20
+```toml
+[database]
+url = "postgres://app@db:5432/app"
+password = "s3cret" # optional: added to the URL, and hidden in logs
+max_open_conns = 20
 ```
 
 Use `cask.Postgres` with a PostgreSQL driver. For MySQL, use the dialect from

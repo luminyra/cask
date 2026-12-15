@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-16
+
+Released as `v0.5.0`.
+
+### Changed
+
+- `PoolConfig` carries `toml` tags instead of `yaml` tags, so services load it from TOML files with `github.com/luminyra/codec/toml` and `conf`. The README examples use TOML.
+
 ## [0.4.1] - 2026-12-15
 
 Released as `v0.4.1`.
