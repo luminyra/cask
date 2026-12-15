@@ -1,4 +1,4 @@
-<img align="right" src="https://images.luminyra.dev/luminyra/github/cask/logo-v4.webp" alt="A record tucked into a barrel." width="96" height="96">
+<img align="right" src="https://images.luminyra.dev/luminyra/github/cask/logo-v5.webp" alt="A round wooden barrel holding rows of index cards." width="96" height="96">
 
 # cask
 
