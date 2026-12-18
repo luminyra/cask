@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Added
+
+- `Dialect.Rebind` numbers `?` placeholders as `$1`, `$2` and so on for PostgreSQL, skipping string literals, quoted identifiers, dollar-quoted strings and comments, and returns the query unchanged for MySQL and SQLite. Libraries that run their own SQL on `DB.TxOf` or `DB.Pool` no longer need a copy.
+- `Dialect.Is` compares dialects by database, as in `db.Dialect().Is(cask.Postgres)`, instead of by `Name`. Every MySQL dialect is MySQL, whatever its classifier.
+- `Dialect.Classify` exports the classification cask applies to driver errors: `Conflict` for a unique or primary key violation and `Retryable` for a serialization failure, deadlock or busy database. It works on raw driver errors from statements run outside cask and on errors cask wrapped.
+- `Dialect.TimeArg` and `ScanTime` write and read a timestamp as `TIMESTAMPTZ` on PostgreSQL, `DATETIME` on MySQL and an `INTEGER` of Unix microseconds on SQLite, with the zero time as NULL, for tables that libraries such as book, tide and crew keep.
+
 ## [0.5.0] - 2026-12-16
 
 Released as `v0.5.0`.

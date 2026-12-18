@@ -49,7 +49,7 @@ func (db *DB) TxWith(ctx context.Context, opts sql.TxOptions, fn func(context.Co
 	}
 
 	retry := db.retry
-	retry.Retryable = func(err error) bool { return db.dialect.classifyError(err) == Retryable }
+	retry.Retryable = func(err error) bool { return db.dialect.Classify(err) == Retryable }
 	var callbacks []func(context.Context)
 	err := retry.Do(ctx, func(ctx context.Context) error {
 		var err error

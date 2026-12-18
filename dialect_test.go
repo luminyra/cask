@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"maps"
 	"reflect"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/luminyra/errs"
 )
@@ -46,7 +48,7 @@ func TestDialects(t *testing.T) {
 		{SQLite, sqliteCode(517), Retryable}, {SQLite, sqliteCode(262), Retryable},
 		{SQLite, sqliteCode(19), Other}, {SQLite, errors.New("other"), Other}, {MySQL(nil), errors.New("other"), Other},
 	} {
-		if got := tc.d.classifyError(fmt.Errorf("driver: %w", tc.err)); got != tc.class {
+		if got := tc.d.Classify(fmt.Errorf("driver: %w", tc.err)); got != tc.class {
 			t.Errorf("%v classified as %d, want %d", tc.err, got, tc.class)
 		}
 	}
@@ -143,4 +145,111 @@ func migrationCatalogueError(t *testing.T, kind error) error {
 	}
 	maps.Copy(files, migrationFiles(map[string]string{"1_earlier.sql": "SELECT 1;"}))
 	return db.Migrate(ctx, files)
+}
+
+func TestDialectIs(t *testing.T) {
+	dialects := []Dialect{Postgres, MySQL(nil), SQLite}
+	for i, d := range dialects {
+		for j, other := range dialects {
+			if d.Is(other) != (i == j) {
+				t.Errorf("%s.Is(%s) = %t", d.Name(), other.Name(), d.Is(other))
+			}
+		}
+		if d.Is(Dialect{}) || (Dialect{}).Is(d) {
+			t.Errorf("%s matches the zero dialect", d.Name())
+		}
+	}
+	if !MySQL(func(error) Class { return Conflict }).Is(MySQL(nil)) {
+		t.Error("MySQL dialects differ by classifier")
+	}
+	if (Dialect{}).Is(Dialect{}) {
+		t.Error("zero dialect is a database")
+	}
+}
+
+func TestRebind(t *testing.T) {
+	for _, tc := range []struct{ name, in, want string }{
+		{"none", "SELECT 1", "SELECT 1"},
+		{"empty", "", ""},
+		{"order", "UPDATE t SET a = ?, b = ? WHERE id = ?", "UPDATE t SET a = $1, b = $2 WHERE id = $3"},
+		{"edges", "?=?", "$1=$2"},
+		{"many", strings.Repeat("?,", 11) + "?", "$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12"},
+		{"string", "SELECT '?', ? WHERE a = 'it''s ?'", "SELECT '?', $1 WHERE a = 'it''s ?'"},
+		{"escape string", `SELECT E'\'?', ?`, `SELECT E'\'?', $1`},
+		{"plain backslash", `SELECT 'a\', ?`, `SELECT 'a\', $1`},
+		{"identifier", `SELECT "a?""b" FROM t WHERE x = ?`, `SELECT "a?""b" FROM t WHERE x = $1`},
+		{"line comment", "SELECT ? -- why?\n, ?", "SELECT $1 -- why?\n, $2"},
+		{"block comment", "SELECT /* a /* ? */ ? */ ?", "SELECT /* a /* ? */ ? */ $1"},
+		{"dollar", "SELECT $$?$$, $tag$ ? $tag$, ?", "SELECT $$?$$, $tag$ ? $tag$, $1"},
+		{"positional", "SELECT $1, ?", "SELECT $1, $1"},
+		{"unicode", "SELECT 'é?', ? -- ü", "SELECT 'é?', $1 -- ü"},
+		{"unterminated", "SELECT ?, 'a?", "SELECT $1, 'a?"},
+	} {
+		if got := Postgres.Rebind(tc.in); got != tc.want {
+			t.Errorf("%s: Rebind(%q) = %q, want %q", tc.name, tc.in, got, tc.want)
+		}
+	}
+	for _, d := range []Dialect{MySQL(nil), SQLite, {}} {
+		const query = "SELECT ?, '?' WHERE a = ?"
+		if got := d.Rebind(query); got != query {
+			t.Errorf("%s: Rebind = %q", d.Name(), got)
+		}
+	}
+}
+
+func TestClassifyRaw(t *testing.T) {
+	if (Dialect{}).Classify(pgState("23505")) != Other || Postgres.Classify(nil) != Other {
+		t.Error("classified without a classifier or error")
+	}
+	// An error that passed through cask still classifies by its cause.
+	db := &DB{dialect: Postgres}
+	err := db.driverError("insert", "users", fmt.Errorf("pgx: %w", pgState("23505")))
+	if !errors.Is(err, ErrConflict) || Postgres.Classify(err) != Conflict {
+		t.Errorf("wrapped conflict: %v", err)
+	}
+	mysqlDeadlock := MySQL(func(err error) Class {
+		if err.Error() == "1213" {
+			return Retryable
+		}
+		return Other
+	})
+	if mysqlDeadlock.Classify(errors.New("1213")) != Retryable {
+		t.Error("MySQL classifier not used")
+	}
+}
+
+func TestTimeArg(t *testing.T) {
+	zone := time.FixedZone("UTC+2", 2*60*60)
+	at := time.Date(2026, 12, 18, 10, 30, 0, 123456789, zone)
+	for _, d := range []Dialect{Postgres, MySQL(nil), SQLite} {
+		if got := d.TimeArg(time.Time{}); got != nil {
+			t.Errorf("%s: zero time = %v", d.Name(), got)
+		}
+	}
+	for _, d := range []Dialect{Postgres, MySQL(nil)} {
+		if got, ok := d.TimeArg(at).(time.Time); !ok || !got.Equal(at) || got.Location() != time.UTC {
+			t.Errorf("%s: TimeArg = %v", d.Name(), got)
+		}
+	}
+	if got := SQLite.TimeArg(at); got != at.UnixMicro() {
+		t.Errorf("sqlite: TimeArg = %v", got)
+	}
+}
+
+func TestScanTime(t *testing.T) {
+	at := time.Date(2026, 12, 18, 10, 30, 0, 123456000, time.UTC)
+	local := at.In(time.FixedZone("UTC-5", -5*60*60))
+	for _, tc := range []struct {
+		src  any
+		want time.Time
+	}{{nil, time.Time{}}, {local, at}, {at.UnixMicro(), at}} {
+		got := time.Now()
+		if err := ScanTime(&got).Scan(tc.src); err != nil || !got.Equal(tc.want) || got.Location() != time.UTC {
+			t.Errorf("Scan(%v) = %v, %v", tc.src, got, err)
+		}
+	}
+	var got time.Time
+	if err := ScanTime(&got).Scan("2026"); err == nil {
+		t.Error("scanned a string")
+	}
 }

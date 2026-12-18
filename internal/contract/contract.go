@@ -391,6 +391,44 @@ func Run(t *testing.T, cfg cask.Config, pool *sql.DB) {
 			t.Fatalf("update = %+v, %v", rows, err)
 		}
 	})
+	t.Run("raw-sql-helpers", func(t *testing.T) {
+		d := db.Dialect()
+		exec(t, db, "DROP TABLE IF EXISTS cask_raw")
+		typeName := "INTEGER"
+		switch {
+		case d.Is(cask.Postgres):
+			typeName = "TIMESTAMPTZ"
+		case d.Is(cask.MySQL(nil)):
+			typeName = "DATETIME(6)"
+		}
+		exec(t, db, "CREATE TABLE cask_raw (id INTEGER PRIMARY KEY, at "+typeName+", note VARCHAR(32) NOT NULL)")
+		at := time.Date(2026, 12, 18, 9, 30, 0, 123456000, time.FixedZone("UTC+8", 8*60*60))
+		insert := d.Rebind("INSERT INTO cask_raw (id, at, note) VALUES (?, ?, '?') -- ?")
+		err := db.Tx(ctx, func(ctx context.Context) error {
+			tx := db.TxOf(ctx)
+			if _, err := tx.ExecContext(ctx, insert, 1, d.TimeArg(at)); err != nil {
+				return err
+			}
+			_, err := tx.ExecContext(ctx, insert, 2, d.TimeArg(time.Time{}))
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = db.Pool().ExecContext(ctx, insert, 1, nil)
+		if d.Classify(err) != cask.Conflict {
+			t.Fatalf("duplicate key classified as %d: %v", d.Classify(err), err)
+		}
+		var got, null time.Time
+		var note string
+		query := d.Rebind("SELECT a.at, b.at, a.note FROM cask_raw a, cask_raw b WHERE a.id = ? AND b.id = ?")
+		if err := db.Pool().QueryRowContext(ctx, query, 1, 2).Scan(cask.ScanTime(&got), cask.ScanTime(&null), &note); err != nil {
+			t.Fatal(err)
+		}
+		if !got.Equal(at) || got.Location() != time.UTC || !null.IsZero() || note != "?" {
+			t.Fatalf("read %v, %v, %q", got, null, note)
+		}
+	})
 	t.Run("concurrent-migrations", func(t *testing.T) {
 		exec(t, db, "DROP TABLE IF EXISTS cask_migrations")
 		exec(t, db, "DROP TABLE IF EXISTS cask_migration_marks")

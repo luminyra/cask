@@ -163,6 +163,42 @@ db, err := cask.Open("mysql", cfg.Database, cask.Config{Dialect: mysql.Dialect})
   queries, or send that statement through `DB.Conn` or `DB.Pool`, which cask
   does not check.
 
+## SQL outside cask
+
+Libraries that keep their own tables run statements on `DB.TxOf(ctx)` or
+`DB.Pool()` directly. The dialect gives them what cask does internally:
+
+```go
+d := db.Dialect()
+if !d.Is(cask.Postgres) && !d.Is(cask.SQLite) {
+    return fmt.Errorf("unsupported dialect %s", d.Name())
+}
+_, err := db.TxOf(ctx).ExecContext(ctx,
+    d.Rebind("INSERT INTO jobs (id, due) VALUES (?, ?)"), id, d.TimeArg(due))
+if d.Classify(err) == cask.Conflict {
+    // A concurrent transaction inserted the same key first.
+}
+err = db.Pool().QueryRowContext(ctx, d.Rebind("SELECT due FROM jobs WHERE id = ?"), id).
+    Scan(cask.ScanTime(&due))
+```
+
+- `Is` compares databases, not classifiers: every MySQL dialect is MySQL.
+- `Rebind` numbers `?` placeholders as `$1`, `$2` and so on for PostgreSQL
+  and leaves the query alone elsewhere. A `?` in a string, quoted
+  identifier, dollar-quoted string or comment stays. Write the jsonb
+  operators `?`, `?|` and `?&` as `jsonb_exists`, `jsonb_exists_any` and
+  `jsonb_exists_all`.
+- `Classify` returns `Conflict` for a unique or primary key violation and
+  `Retryable` for a serialization failure, deadlock or busy database, from
+  the raw driver error or one cask wrapped: PostgreSQL SQLSTATEs from pgx
+  and lib/pq, modernc.org/sqlite extended codes, and MySQL error numbers
+  with the dialect from `cask/mysql`.
+- `TimeArg` and `ScanTime` store a timestamp as `TIMESTAMPTZ` on
+  PostgreSQL, `DATETIME(6)` on MySQL (with `parseTime=true`) and an
+  `INTEGER` of Unix microseconds on SQLite, the zero time as NULL, and read
+  it back in UTC. `Table` keeps encoding `time.Time` fields with the
+  driver instead.
+
 ## Scope
 
 cask leaves relationships and preloading, change tracking, schema generation

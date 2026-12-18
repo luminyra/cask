@@ -141,7 +141,7 @@ func (db *DB) driverError(op, table string, err error) error {
 	if err == nil {
 		return nil
 	}
-	if db.dialect.classifyError(err) == Conflict {
+	if db.dialect.Classify(err) == Conflict {
 		err = classify(ErrConflict, err)
 	}
 	return wrap(op, table, err)
