@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-18
+
+Released as `v0.6.0`.
+
 ### Added
 
 - `Dialect.Rebind` numbers `?` placeholders as `$1`, `$2` and so on for PostgreSQL, skipping string literals, quoted identifiers, dollar-quoted strings and comments, and returns the query unchanged for MySQL and SQLite. Libraries that run their own SQL on `DB.TxOf` or `DB.Pool` no longer need a copy.
