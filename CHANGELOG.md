@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [caskvet 0.2.2, mysql 0.2.1] - 2026-12-19
+
+Released as `caskvet/v0.2.2`, `mysql/v0.2.1`.
+
+### Changed
+
+- caskvet requires golang.org/x/tools v0.54.0; mysql requires cask v0.6.0.
+
 ## [0.6.0] - 2026-12-18
 
 Released as `v0.6.0`.
