@@ -133,7 +133,11 @@ db, err := cask.Open("mysql", cfg.Database, cask.Config{Dialect: mysql.Dialect})
   the application supplies primary keys. MySQL omits `InsertAll` backfill.
   Where `UpsertAll` cannot use RETURNING, on MySQL or with a generated
   primary key, it reads auto, created and version fields back by conflict
-  key, unless the conflict key itself is generated.
+  key, unless the conflict key itself is generated. A key the database
+  returns spelled otherwise, padded by `CHAR(n)` or in the stored case
+  under a case-insensitive collation, is read back row by row.
+- `UpdateWhere` sets updated columns and increments the version itself;
+  naming a managed column in its `set` fails with `ErrInvalid`.
 - Cursor pagination uses stable, non-nullable sort columns. `Page` rejects a
   sort field that can hold NULL, a pointer, `fp.Option` or a Valuer such as
   `sql.NullString`, with `ErrBadCursor`, whatever the rows hold. Tokens carry

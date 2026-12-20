@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-20
+
+Released as `v0.7.0`.
+
+### Fixed
+
+- `InsertAll` and `UpsertAll` no longer fail with "returned batch key did not match an input", rolling the whole transaction back, when the database returns a key spelled otherwise than the one written: PostgreSQL `CHAR(n)` pads it, and `citext`, SQLite `COLLATE NOCASE` or a MySQL case-insensitive collation keep the stored spelling on conflict. Such rows are read back by key, which the database compares under its own rules. On MySQL, and wherever `UpsertAll` reads rows back without RETURNING, those rows used to keep the created and version values of a new row silently; they now get the stored ones.
+- A commit that fails because the context ended no longer repeats `cask: commit:` in the error message.
+
+### Changed
+
+- `UpdateWhere` fails with `ErrInvalid` when `set` names an updated column, instead of silently replacing the value with the current time.
+- `Where` caches the compiled filter of a struct type, as `Table` filters do, instead of reflecting over it on every call; the PostgreSQL migration lock polls with one ticker.
+
 ## [caskvet 0.2.2, mysql 0.2.1] - 2026-12-19
 
 Released as `caskvet/v0.2.2`, `mysql/v0.2.1`.

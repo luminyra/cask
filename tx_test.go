@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -99,7 +100,7 @@ func TestTransactions(t *testing.T) {
 	}
 	canceled, cancel := context.WithCancel(ctx)
 	defer cancel()
-	if err := db.Tx(canceled, func(in context.Context) error { cancel(); return nil }); !errors.Is(err, context.Canceled) {
+	if err := db.Tx(canceled, func(in context.Context) error { cancel(); return nil }); !errors.Is(err, context.Canceled) || strings.Count(err.Error(), "cask: commit") != 1 {
 		t.Fatal(err)
 	}
 	if err := db.Tx(canceled, func(context.Context) error { return nil }); !errors.Is(err, context.Canceled) {

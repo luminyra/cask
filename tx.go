@@ -92,11 +92,13 @@ func (db *DB) txAttempt(ctx context.Context, opts sql.TxOptions, fn func(context
 	callbacks := state.takeCallbacks()
 	err = db.end(txContext, "commit", func() error {
 		finished = true
-		return tx.Commit()
+		err := tx.Commit()
+		// database/sql rolls back a transaction whose context ends.
+		if errors.Is(err, sql.ErrTxDone) && ctx.Err() != nil {
+			err = errors.Join(ctx.Err(), err)
+		}
+		return err
 	})
-	if err != nil && errors.Is(err, sql.ErrTxDone) && ctx.Err() != nil {
-		err = wrap("commit", "", errors.Join(ctx.Err(), err))
-	}
 	return callbacks, err
 }
 

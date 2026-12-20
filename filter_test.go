@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/luminyra/fp"
 )
@@ -619,5 +620,24 @@ func TestBoundedScanPlans(t *testing.T) {
 	}
 	if p, _ := planScan(typ, []string{"first"}); p == first {
 		t.Error("old scan plan never evicted")
+	}
+}
+
+// UpdateWhere writes updated itself, so a value for it is refused rather
+// than silently replaced.
+func TestUpdateWhereRejectsUpdated(t *testing.T) {
+	type stamped struct {
+		ID      int `db:",pk"`
+		Name    string
+		Updated time.Time `db:",updated"`
+	}
+	db := sqliteDB(t, Config{})
+	mustExec(t, db, t.Context(), "CREATE TABLE stamped (id INTEGER PRIMARY KEY, name TEXT, updated DATETIME)")
+	tbl := db.Table[stamped]("stamped")
+	if _, err := tbl.UpdateWhere(t.Context(), struct{ ID int }{1}, Args{"name": "x", "updated": time.Unix(0, 0)}); !errors.Is(err, ErrInvalid) {
+		t.Fatal(err)
+	}
+	if _, err := tbl.UpdateWhere(t.Context(), struct{ ID int }{1}, Args{"name": "x"}); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -319,6 +319,55 @@ func Run(t *testing.T, cfg cask.Config, pool *sql.DB) {
 			}
 		}
 	})
+	t.Run("normalized-batch-keys", func(t *testing.T) {
+		// The database returns a key spelled otherwise than the one
+		// written: padded by CHAR, or in the stored case under a
+		// case-insensitive collation.
+		exec(t, db, "DROP TABLE IF EXISTS cask_handles")
+		key, typeName := "VARCHAR(16) COLLATE NOCASE", "DATETIME"
+		switch system {
+		case "postgresql":
+			key, typeName = "CHAR(16)", "TIMESTAMPTZ"
+		case "mysql":
+			key, typeName = "VARCHAR(16) COLLATE utf8mb4_0900_ai_ci", "DATETIME(6)"
+		}
+		exec(t, db, fmt.Sprintf("CREATE TABLE cask_handles (handle %s NOT NULL PRIMARY KEY, n INTEGER NOT NULL, version INTEGER NOT NULL, created %s NOT NULL)", key, typeName))
+		type handle struct {
+			Handle  string `db:",pk"`
+			N       int
+			Version int       `db:",version"`
+			Created time.Time `db:",created"`
+		}
+		// Every write gets a later time, so an overwritten created shows.
+		var tick atomic.Int64
+		ticking := cfg
+		ticking.Now = func() time.Time {
+			return time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC).Add(time.Duration(tick.Add(1)) * time.Hour)
+		}
+		tdb, err := cask.New(pool, ticking)
+		if err != nil {
+			t.Fatal(err)
+		}
+		table := tdb.Table[handle]("cask_handles")
+		first := []handle{{Handle: "ada", N: 1}, {Handle: "Bob", N: 1}}
+		if err := table.InsertAll(ctx, first); err != nil {
+			t.Fatalf("insert: %v", err)
+		}
+		again := []handle{{Handle: "ada", N: 2}, {Handle: "Bob", N: 2}}
+		if system != "postgresql" {
+			again[0].Handle, again[1].Handle = "ADA", "bob"
+		}
+		for range 2 {
+			if err := table.UpsertAll(ctx, again); err != nil {
+				t.Fatalf("upsert: %v", err)
+			}
+		}
+		for i, r := range again {
+			if r.Version != 3 || !r.Created.Equal(first[i].Created) {
+				t.Fatalf("row %+v, first %+v", r, first[i])
+			}
+		}
+	})
 	t.Run("statement-timeout-hook", func(t *testing.T) {
 		bounded := cfg
 		bounded.Hook = func(ctx context.Context, _ cask.Statement) (context.Context, func(error)) {

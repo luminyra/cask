@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/luminyra/fp"
 )
@@ -35,6 +36,17 @@ func (whereFragment) fragment() {}
 // an always-true condition.
 func Where(filter any) Fragment { return whereFragment{filter} }
 
+// whereKey identifies a compiled Where filter: column quoting depends only
+// on the engine.
+type whereKey struct {
+	typ    reflect.Type
+	engine engine
+}
+
+// whereFilters caches compiled Where filters by whereKey, as Table caches
+// its own, so a filter struct is reflected over once.
+var whereFilters sync.Map
+
 func (w whereFragment) appendSQL(b *statementBuilder) error {
 	column := func(name string) (string, error) {
 		for part := range strings.SplitSeq(name, ".") {
@@ -57,7 +69,12 @@ func (w whereFragment) appendSQL(b *statementBuilder) error {
 			return err
 		}
 		if v.IsValid() {
-			p := compileFilter(v.Type(), column)
+			key := whereKey{v.Type(), b.dialect.engine}
+			cached, ok := whereFilters.Load(key)
+			if !ok {
+				cached, _ = whereFilters.LoadOrStore(key, compileFilter(v.Type(), column))
+			}
+			p := cached.(filterPlan)
 			if p.err != nil {
 				return p.err
 			}
@@ -379,8 +396,11 @@ func (t *Table[T]) Exists(ctx context.Context, filter any) (bool, error) {
 }
 
 // UpdateWhere sets columns on matching rows and returns the affected row
-// count. MySQL counts only changed rows unless the DSN sets clientFoundRows.
-// A filter with no active condition fails with ErrEmptyFilter.
+// count. It sets updated columns to the current time and increments the
+// version itself; naming a key, auto, created, updated or version column in
+// set fails with ErrInvalid. MySQL counts only changed rows unless the DSN
+// sets clientFoundRows. A filter with no active condition fails with
+// ErrEmptyFilter.
 func (t *Table[T]) UpdateWhere(ctx context.Context, filter any, set Args) (int64, error) {
 	const op = "update_where"
 	b := statementBuilder{dialect: t.db.dialect}
@@ -388,7 +408,8 @@ func (t *Table[T]) UpdateWhere(ctx context.Context, filter any, set Args) (int64
 	sets := make(map[int]any, len(set))
 	for name, value := range set {
 		i, ok := t.byName[asciiLower(name)]
-		if !ok || t.columns[i].flags != 0 && t.columns[i].flags != updatedFlag {
+		// Managed columns, updated included, are written by cask.
+		if !ok || t.columns[i].flags != 0 {
 			return 0, wrap(op, t.name, classify(ErrInvalid, fmt.Errorf("cannot set column %q", name)))
 		}
 		if _, exists := sets[i]; exists {
@@ -411,9 +432,7 @@ func (t *Table[T]) UpdateWhere(ctx context.Context, filter any, set Args) (int64
 		b.bind(value)
 	}
 	for _, i := range keys {
-		if t.columns[i].flags != updatedFlag {
-			write(t.columns[i].sql, sets[i])
-		}
+		write(t.columns[i].sql, sets[i])
 	}
 	if len(t.updated) != 0 {
 		now := t.db.timestamp()

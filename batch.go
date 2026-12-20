@@ -413,7 +413,7 @@ func (t *Table[T]) reloadBatch(ctx context.Context, op string, batch []T, p upse
 		}
 	}
 	query := "SELECT " + t.columnSQL(returned) + " FROM " + t.sqlName + " WHERE " + match + list.String() + ")"
-	return t.db.query(ctx, t.stmt(op, query), args, true, func(rows *sql.Rows) error {
+	err := t.db.query(ctx, t.stmt(op, query), args, true, func(rows *sql.Rows) error {
 		var temp T
 		v := reflect.ValueOf(&temp).Elem()
 		for rows.Next() {
@@ -430,9 +430,25 @@ func (t *Table[T]) reloadBatch(ctx context.Context, op string, batch []T, p upse
 					t.field(row, field).Set(t.field(v, field))
 				}
 			}
+			delete(targets, key)
 		}
 		return rows.Err()
 	})
+	if err != nil {
+		return err
+	}
+	// A stored key the database spells otherwise, padded or in another
+	// case, did not match; read those rows by key one by one. A row with no
+	// stored match keeps its values.
+	for _, rows := range targets {
+		for _, i := range rows {
+			err := t.loadFields(ctx, op, reflect.ValueOf(&batch[i]).Elem(), p.keys, output)
+			if err != nil && !errors.Is(err, ErrNotFound) {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (t *Table[T]) batchKey(row reflect.Value, key []int) (string, error) {
@@ -461,6 +477,11 @@ func (t *Table[T]) readBatch(ctx context.Context, stmt Statement, args []any, ba
 		}
 		pending[value] = i
 	}
+	// A database may return a key other than the one written: CHAR pads it,
+	// and a case-insensitive collation keeps the stored spelling on
+	// conflict. Such rows are read back one by one by key, which the
+	// database compares under its own rules.
+	unmatched := 0
 	err := t.db.query(ctx, stmt, args, true, func(rows *sql.Rows) error {
 		var temp T
 		v := reflect.ValueOf(&temp).Elem()
@@ -474,7 +495,8 @@ func (t *Table[T]) readBatch(ctx context.Context, stmt Statement, args []any, ba
 			}
 			i, ok := pending[value]
 			if !ok {
-				return classify(ErrInvalid, errors.New("returned batch key did not match an input"))
+				unmatched++
+				continue
 			}
 			row := reflect.ValueOf(&batch[i]).Elem()
 			for _, field := range output {
@@ -490,7 +512,7 @@ func (t *Table[T]) readBatch(ctx context.Context, stmt Statement, args []any, ba
 	if len(pending) == 0 {
 		return nil
 	}
-	if p == nil || !p.nothing {
+	if unmatched == 0 && (p == nil || !p.nothing) {
 		return wrap(stmt.Op, t.name, classify(ErrInvalid, errors.New("missing returned batch rows")))
 	}
 	for _, i := range pending {

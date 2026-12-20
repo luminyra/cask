@@ -289,6 +289,8 @@ func (db *DB) migrationLock(ctx context.Context, conn *sql.Conn, acquire bool) (
 		// A blocking SELECT holds a snapshot while waiting for the migrator,
 		// which can itself be waiting for that snapshot in CREATE INDEX
 		// CONCURRENTLY. End each statement before waiting on the client.
+		poll := time.NewTicker(100 * time.Millisecond)
+		defer poll.Stop()
 		for {
 			var locked bool
 			if err := conn.QueryRowContext(ctx, query, migrationLockKey).Scan(&locked); err != nil || locked {
@@ -297,7 +299,7 @@ func (db *DB) migrationLock(ctx context.Context, conn *sql.Conn, acquire bool) (
 			select {
 			case <-ctx.Done():
 				return ctx.Err()
-			case <-time.After(100 * time.Millisecond):
+			case <-poll.C:
 			}
 		}
 	}
