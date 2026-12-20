@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [mysql 0.2.2] - 2026-12-20
+
+Released as `mysql/v0.2.2`.
+
+### Changed
+
+- mysql requires cask v0.7.0, so MySQL users get the batch read-back fix for keys under a case-insensitive collation.
+
 ## [0.7.0] - 2026-12-20
 
 Released as `v0.7.0`.
