@@ -253,3 +253,54 @@ func TestScanTime(t *testing.T) {
 		t.Error("scanned a string")
 	}
 }
+
+// A row struct with Time fields reads and writes a table with integer
+// timestamps, through handwritten SQL and through Table.
+func TestTimeFieldSQLite(t *testing.T) {
+	type job struct {
+		ID   int `db:",pk"`
+		Due  Time
+		Done Time
+	}
+	db, err := New(sqlitePool(t), Config{Dialect: SQLite})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	if _, err := db.Exec(ctx, "CREATE TABLE jobs (id INTEGER PRIMARY KEY, due INTEGER NOT NULL, done INTEGER)"); err != nil {
+		t.Fatal(err)
+	}
+	due := time.Date(2026, 12, 23, 10, 0, 0, 123456000, time.FixedZone("UTC+2", 2*60*60))
+	jobs := db.Table[job]("jobs")
+	if err := jobs.Insert(ctx, &job{ID: 1, Due: Time{due}}); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := db.Get[int64](ctx, "SELECT due FROM jobs WHERE done IS NULL")
+	if err != nil || stored != due.UnixMicro() {
+		t.Fatalf("stored %d, %v", stored, err)
+	}
+	want := job{ID: 1, Due: Time{due.UTC()}}
+	rows, err := db.List[job](ctx, "SELECT * FROM jobs WHERE due <= @now", Args{"now": Time{due}})
+	if err != nil || len(rows) != 1 || rows[0] != want {
+		t.Fatalf("List = %+v, %v", rows, err)
+	}
+	type filter struct{ Due Time }
+	if got, err := jobs.Find(ctx, filter{Time{due}}); err != nil || len(got) != 1 || got[0] != want {
+		t.Fatalf("Find = %+v, %v", got, err)
+	}
+	// The caller's arguments keep their Time.
+	args := []any{Time{due}}
+	if bound, err := db.parameters(args); err != nil || bound[0] != due.UnixMicro() || args[0] != any(Time{due}) {
+		t.Errorf("parameters = %v, %v; caller's %v", bound, err, args)
+	}
+	// A Time reads NULL as the zero time, so pages cannot sort by one.
+	if _, err := jobs.Page(ctx, nil, Order("due", "due")); !errors.Is(err, ErrBadCursor) {
+		t.Errorf("Page by a Time: %v", err)
+	}
+	if err := (&Time{}).Scan("2026"); err == nil {
+		t.Error("scanned a string")
+	}
+	if _, err := db.Pool().ExecContext(ctx, "UPDATE jobs SET due = ?", Time{due}); err == nil {
+		t.Error("database/sql accepted a Time without its dialect")
+	}
+}

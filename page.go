@@ -81,10 +81,10 @@ func (t *Table[T]) validateCursorOrder(order []tableOrder) error {
 	return nil
 }
 
-// nullableType reports a pointer, an fp.Option, or a driver.Valuer whose
-// zero value is NULL, such as sql.NullString.
+// nullableType reports a pointer, an fp.Option, a Time, or a driver.Valuer
+// whose zero value is NULL, such as sql.NullString.
 func nullableType(typ reflect.Type) bool {
-	if typ.Kind() == reflect.Pointer {
+	if typ.Kind() == reflect.Pointer || typ == reflect.TypeFor[Time]() {
 		return true
 	}
 	if _, optional := optionElement(typ); optional {

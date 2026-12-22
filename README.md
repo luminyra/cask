@@ -202,6 +202,19 @@ err = db.Pool().QueryRowContext(ctx, d.Rebind("SELECT due FROM jobs WHERE id = ?
   `INTEGER` of Unix microseconds on SQLite, the zero time as NULL, and read
   it back in UTC. `Table` keeps encoding `time.Time` fields with the
   driver instead.
+- `cask.Time` is the same column as a struct field, for `Get`, `List`, `All`
+  and `Table`: a `time.Time` that reads both layouts, and that cask encodes
+  for the dialect when it is a parameter or a field to write. The zero time
+  is NULL, so `Page` does not sort by one.
+
+  ```go
+  type job struct {
+      ID        string
+      Due, Done cask.Time
+  }
+  jobs, err := db.List[job](ctx, "SELECT id, due, done FROM jobs WHERE due <= @now",
+      cask.Args{"now": cask.Time{Time: time.Now()}})
+  ```
 
 ## Scope
 

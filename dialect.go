@@ -103,7 +103,7 @@ func (d Dialect) Classify(err error) Class {
 // layout that SQL owned by luminyra libraries uses: TIMESTAMPTZ on
 // PostgreSQL and DATETIME on MySQL, which take t in UTC, and an INTEGER of
 // Unix microseconds on SQLite. The zero time is NULL. Read such a column
-// with ScanTime. cask's Table maps time.Time fields with the driver's own
+// with ScanTime, or into a field of type Time. cask's Table maps time.Time fields with the driver's own
 // encoding instead.
 func (d Dialect) TimeArg(t time.Time) any {
 	switch {
@@ -135,6 +135,20 @@ func (s timeScanner) Scan(src any) error {
 	}
 	return nil
 }
+
+// Time is a time.Time for a struct field that maps a timestamp column in the
+// layout of [Dialect.TimeArg]: TIMESTAMPTZ on PostgreSQL, DATETIME on MySQL
+// and an INTEGER of Unix microseconds on SQLite, with the zero time as NULL.
+// One row struct so reads and writes the table on every database.
+//
+// Scan does what [ScanTime] does. As a parameter of a cask call, a Time is
+// encoded for the DB's dialect. It is no driver.Valuer, since the encoding
+// depends on the dialect: database/sql refuses it, so give SQL run outside
+// cask Dialect.TimeArg instead.
+type Time struct{ time.Time }
+
+// Scan implements [sql.Scanner].
+func (t *Time) Scan(src any) error { return timeScanner{&t.Time}.Scan(src) }
 
 func (d Dialect) placeholder(n int) string {
 	if d.engine == postgres {

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"testing/fstest"
+	"time"
 
 	"github.com/luminyra/cask"
 	_ "modernc.org/sqlite"
@@ -545,4 +546,23 @@ func ExampleMySQL() {
 func ExampleDialect_Name() {
 	fmt.Println(cask.Postgres.Name())
 	// Output: postgresql
+}
+
+func ExampleTime() {
+	db, _, closePool := exampleUsers()
+	defer closePool()
+	ctx := context.Background()
+	_, err := db.Exec(ctx, "CREATE TABLE jobs (id TEXT PRIMARY KEY, due INTEGER NOT NULL, done INTEGER)")
+	must(err)
+	type job struct {
+		ID        string
+		Due, Done cask.Time
+	}
+	due := time.Date(2026, 12, 23, 9, 30, 0, 0, time.UTC)
+	_, err = db.Exec(ctx, "INSERT INTO jobs (id, due, done) VALUES (@id, @due, @done)", job{ID: "backup", Due: cask.Time{Time: due}})
+	must(err)
+	jobs, err := db.List[job](ctx, "SELECT id, due, done FROM jobs WHERE due <= @now", cask.Args{"now": cask.Time{Time: due}})
+	must(err)
+	fmt.Println(jobs[0].ID, jobs[0].Due.Format(time.DateTime), jobs[0].Done.IsZero())
+	// Output: backup 2026-12-23 09:30:00 true
 }

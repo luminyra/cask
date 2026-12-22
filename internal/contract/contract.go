@@ -478,6 +478,23 @@ func Run(t *testing.T, cfg cask.Config, pool *sql.DB) {
 			t.Fatalf("read %v, %v, %q", got, null, note)
 		}
 	})
+	t.Run("time-fields", func(t *testing.T) {
+		type job struct {
+			ID   int `db:",pk"`
+			At   cask.Time
+			Note string
+		}
+		at := time.Date(2026, 12, 23, 9, 30, 0, 123456000, time.FixedZone("UTC+8", 8*60*60))
+		exec(t, db, "DELETE FROM cask_raw")
+		jobs := db.Table[job]("cask_raw")
+		if err := jobs.InsertAll(ctx, []job{{ID: 1, At: cask.Time{Time: at}}, {ID: 2}}); err != nil {
+			t.Fatal(err)
+		}
+		got, err := db.List[job](ctx, "SELECT * FROM cask_raw WHERE at = @at OR at IS NULL ORDER BY id", cask.Args{"at": cask.Time{Time: at}})
+		if err != nil || !slices.Equal(got, []job{{ID: 1, At: cask.Time{Time: at.UTC()}}, {ID: 2}}) {
+			t.Fatalf("read %+v, %v", got, err)
+		}
+	})
 	t.Run("concurrent-migrations", func(t *testing.T) {
 		exec(t, db, "DROP TABLE IF EXISTS cask_migrations")
 		exec(t, db, "DROP TABLE IF EXISTS cask_migration_marks")

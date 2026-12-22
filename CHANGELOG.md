@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- `cask.Time` maps a timestamp column in the layout of `Dialect.TimeArg` to a struct field: it scans a timestamp or an integer of Unix microseconds, with NULL as the zero time, and cask encodes it for the dialect as a query parameter, filter value or `Table` field. Libraries that keep times as integers on SQLite can read rows with `Get` and `List` instead of a loop over `sql.Rows`.
+
 ## [mysql 0.2.2] - 2026-12-20
 
 Released as `mysql/v0.2.2`.

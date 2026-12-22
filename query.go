@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"iter"
 	"reflect"
+	"slices"
 )
 
 // Get returns the only row. It reports ErrNotFound for no rows and
@@ -52,7 +53,8 @@ func (db *DB) Exec(ctx context.Context, query string, args ...any) (sql.Result, 
 }
 
 func (db *DB) exec(ctx context.Context, stmt Statement, args []any) (result sql.Result, err error) {
-	if err := db.checkParameters(args); err != nil {
+	args, err = db.parameters(args)
+	if err != nil {
 		return nil, wrap(stmt.Op, stmt.Table, err)
 	}
 	conn, err := db.connection(ctx, true)
@@ -67,19 +69,30 @@ func (db *DB) exec(ctx context.Context, stmt Statement, args []any) (result sql.
 	return result, db.driverError(stmt.Op, stmt.Table, err)
 }
 
-// checkParameters reports more bound values than the dialect accepts in one
-// statement, as a long in list can bind, before the driver fails on them.
-func (db *DB) checkParameters(args []any) error {
+// parameters returns args with each Time encoded for the dialect. It reports
+// more bound values than the dialect accepts in one statement, as a long in
+// list can bind, before the driver fails on them.
+func (db *DB) parameters(args []any) ([]any, error) {
 	if limit := db.dialect.parameterLimit(); len(args) > limit {
-		return classify(ErrInvalid, fmt.Errorf("%d bound values exceed the %s limit of %d", len(args), db.dialect.Name(), limit))
+		return nil, classify(ErrInvalid, fmt.Errorf("%d bound values exceed the %s limit of %d", len(args), db.dialect.Name(), limit))
 	}
-	return nil
+	cloned := false
+	for i, arg := range args {
+		if t, ok := arg.(Time); ok {
+			if !cloned { // args can be the caller's
+				args, cloned = slices.Clone(args), true
+			}
+			args[i] = db.dialect.TimeArg(t.Time)
+		}
+	}
+	return args, nil
 }
 
 // query runs the entire consumer under the statement hook, including closing
 // the cursor on early exit.
 func (db *DB) query(ctx context.Context, stmt Statement, args []any, write bool, consume func(*sql.Rows) error) (err error) {
-	if err := db.checkParameters(args); err != nil {
+	args, err = db.parameters(args)
+	if err != nil {
 		return wrap(stmt.Op, stmt.Table, err)
 	}
 	conn, err := db.connection(ctx, write)
