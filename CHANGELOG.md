@@ -5,6 +5,7 @@
 ### Added
 
 - `cask.Time` maps a timestamp column in the layout of `Dialect.TimeArg` to a struct field: it scans a timestamp or an integer of Unix microseconds, with NULL as the zero time, and cask encodes it for the dialect as a query parameter, filter value or `Table` field. Libraries that keep times as integers on SQLite can read rows with `Get` and `List` instead of a loop over `sql.Rows`.
+- `SplitName` checks a configured table name or prefix that a library writes into SQL without quoting, and returns its schema and the name after it. It accepts ASCII letters of either case, digits and underscores after at most one schema, up to a length the library gives.
 
 ## [mysql 0.2.2] - 2026-12-20
 

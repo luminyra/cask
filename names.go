@@ -54,6 +54,33 @@ func identifier(s string) bool {
 	return true
 }
 
+// SplitName checks a table name, or a prefix of table names, that a library
+// takes from its configuration and writes into SQL without quoting it. It
+// returns the schema, or "" without one, and the name after it, which names
+// indexes: PostgreSQL and SQLite create an index in its table's schema.
+//
+// A name is ASCII letters of either case, digits and underscores, does not
+// start with a digit, and may follow one schema and a dot, as in
+// "ops.jobs". Unquoted, "Jobs" and "jobs" are the same table to PostgreSQL
+// and SQLite.
+//
+// limit is the most bytes the name after the schema may have; zero is no
+// limit. PostgreSQL cuts identifiers to 63 bytes, so a library that appends
+// up to 8 bytes, as in "_created", passes 55 to keep its names apart.
+func SplitName(name string, limit int) (schema, base string, err error) {
+	schema, base, qualified := strings.Cut(name, ".")
+	if !qualified {
+		schema, base = "", name
+	}
+	switch {
+	case qualified && !identifier(schema) || !identifier(base):
+		return "", "", classify(ErrInvalid, fmt.Errorf("name %q: want ASCII letters, digits and underscores, not starting with a digit, after at most one schema", name))
+	case limit > 0 && len(base) > limit:
+		return "", "", classify(ErrInvalid, fmt.Errorf("name %q is longer than %d bytes", name, limit))
+	}
+	return schema, base, nil
+}
+
 // walkFields flattens value embeddings. Named structs are left for the caller
 // to validate or traverse using its own column naming rules.
 func walkFields(typ reflect.Type, prefix []int, visit func(reflect.StructField, string, []string, []int) error) error {

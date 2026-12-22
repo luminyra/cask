@@ -566,3 +566,14 @@ func ExampleTime() {
 	fmt.Println(jobs[0].ID, jobs[0].Due.Format(time.DateTime), jobs[0].Done.IsZero())
 	// Output: backup 2026-12-23 09:30:00 true
 }
+
+func ExampleSplitName() {
+	schema, base, err := cask.SplitName("ops.jobs", 55)
+	must(err)
+	fmt.Println(schema, base)
+	_, _, err = cask.SplitName("jobs; DROP TABLE users", 55)
+	fmt.Println(errors.Is(err, cask.ErrInvalid))
+	// Output:
+	// ops jobs
+	// true
+}

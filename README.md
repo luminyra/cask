@@ -186,6 +186,12 @@ err = db.Pool().QueryRowContext(ctx, d.Rebind("SELECT due FROM jobs WHERE id = ?
     Scan(cask.ScanTime(&due))
 ```
 
+- `SplitName` checks a table name or prefix from a configuration, which the
+  library writes into its SQL unquoted, and splits off the schema:
+  `cask.SplitName("ops.jobs", 55)` returns `"ops"` and `"jobs"`. Letters may
+  have either case. The limit is for the name after the schema, zero for
+  none; PostgreSQL cuts identifiers to 63 bytes, so pass 63 less the longest
+  suffix the library appends.
 - `Is` compares databases, not classifiers: every MySQL dialect is MySQL.
 - `Rebind` numbers `?` placeholders as `$1`, `$2` and so on for PostgreSQL
   and leaves the query alone elsewhere. A `?` in a string, quoted
