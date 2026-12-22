@@ -1,7 +1,9 @@
 GO ?= go
 COVER_MIN ?= 95
 COUNT ?= 10
-MODULES := . mysql caskvet
+MODULES := . mysql caskvet casktest
+# casktest needs a PostgreSQL server, so make integration covers it.
+COVERED := $(filter-out casktest,$(MODULES))
 export GOWORK := off
 
 .DEFAULT_GOAL := help
@@ -39,10 +41,11 @@ test: ## Run tests
 
 cover: ## Verify coverage with randomized race tests in each module
 	@set -eu; tmp=$$(mktemp -d); trap 'rm -r "$$tmp"' EXIT; \
-	for module in $(MODULES); do (cd "$$module" && \
+	for module in $(COVERED); do (cd "$$module" && \
 		pkg=. && if [ "$$module" = "." ]; then pkg=./...; fi && \
 		$(GO) test -race -shuffle=on -count=1 -coverpkg="$$pkg" -coverprofile="$$tmp/cover" ./... && \
 		$(GO) tool cover -func="$$tmp/cover" | awk -v min="$(COVER_MIN)" '/^total:/ { print; exit ($$NF+0 < min) }'); done
+	$(if $(filter casktest,$(MODULES)),cd casktest && $(GO) test -race -shuffle=on -count=1 ./...)
 
 vuln: ## Scan for reachable vulnerabilities
 	$(call in_modules,govulncheck ./...)
@@ -56,5 +59,5 @@ bench: ## Benchmark the core package
 bench-pg: ## Benchmark against handwritten SQL on a disposable PostgreSQL server
 	GO="$(GO)" COUNT="$(COUNT)" ./scripts/bench-pg.sh
 
-integration: ## Run the SQLite, PostgreSQL and MySQL contracts
+integration: ## Run the SQLite, PostgreSQL and MySQL contracts and the casktest suite
 	GO="$(GO)" ./scripts/integration.sh

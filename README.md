@@ -222,6 +222,26 @@ err = db.Pool().QueryRowContext(ctx, d.Rebind("SELECT due FROM jobs WHERE id = ?
       cask.Args{"now": cask.Time{Time: time.Now()}})
   ```
 
+## Integration tests
+
+`github.com/luminyra/cask/casktest`, a module of its own that brings pgx,
+gives each test a schema of its own in one PostgreSQL database, so that tests
+and packages run side by side:
+
+```go
+func TestStore(t *testing.T) {
+    db := casktest.Open(t, "SHOP_TEST_DATABASE_URL", migrations.FS)
+    // ...
+}
+```
+
+`Open` creates the schema in the database whose URL the environment variable
+holds, runs the migrations in it (`nil` for none), and drops it when the test
+ends. `casktest.URL` returns a URL that selects the new schema, for a program
+under test that opens its own pool. Both fail the test when the variable is
+not set, so that an integration suite does not pass without running; call
+`t.Skip` first in a suite that may be left out.
+
 ## Scope
 
 cask leaves relationships and preloading, change tracking, schema generation
@@ -262,8 +282,8 @@ which accounts for most of its difference.
 
 ## Development
 
-Run `make check` to verify the core, MySQL and caskvet modules. Run
+Run `make check` to verify the core, MySQL, caskvet and casktest modules. Run
 `make integration` to test SQLite and disposable PostgreSQL 18.7 and
-MySQL 8.4.13 containers. In the Luminyra workspace the integration target
+MySQL 8.4.13 containers, and casktest. In the Luminyra workspace the integration target
 also runs a dove/outbox transaction contract on each database. Run
 `make bench` for the SQLite benchmarks and `make bench-pg` for PostgreSQL.

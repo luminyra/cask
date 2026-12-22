@@ -23,6 +23,7 @@ export POSTGRES_DSN="postgres://postgres:test@$pg_host/cask?sslmode=disable"
 export MYSQL_DSN="root:test@tcp($my_host)/cask?parseTime=true&loc=UTC"
 cd "$(dirname "$0")/.."
 "${GO:-go}" test -race -count=1 -tags=integration -run '^TestIntegration' -v ./...
+(cd casktest && "${GO:-go}" test -race -count=1 -v ./...)
 (cd mysql && "${GO:-go}" test -race -count=1 -tags=integration -run '^TestIntegration' -v ./...)
 if [ "${GOWORK:-off}" != off ]; then
     "${GO:-go}" test -race -count=1 -tags=integration -run '^TestIntegration' -v testdata/outbox_test.go
