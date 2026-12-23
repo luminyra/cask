@@ -457,7 +457,9 @@ func (t *Table[T]) batchKey(row reflect.Value, key []int) (string, error) {
 		// Databases return stored times in their own zone and precision.
 		if at, ok := value.(time.Time); ok {
 			values[i] = at.UTC().Truncate(time.Microsecond)
+			continue
 		}
+		values[i] = sortKey(value)
 	}
 	bytes, err := json.Marshal(values)
 	return string(bytes), err

@@ -642,6 +642,45 @@ func TestUpdateWhereRejectsUpdated(t *testing.T) {
 	}
 }
 
+func TestDurationKeys(t *testing.T) {
+	type job struct {
+		Wait time.Duration `db:",pk"`
+		Name string
+	}
+	db := sqliteDB(t, Config{})
+	ctx := t.Context()
+	mustExec(t, db, ctx, "CREATE TABLE jobs (wait INTEGER PRIMARY KEY, name TEXT)")
+	jobs := db.Table[job]("jobs")
+	// The key of a batch row has the same encoding as that of a cursor.
+	if err := jobs.InsertAll(ctx, []job{{-time.Second, "a"}, {time.Second, "b"}, {time.Hour, "c"}}); err != nil {
+		t.Fatal(err)
+	}
+	for order, want := range map[string]string{"wait": "abc", "-wait": "cba", "name,-wait": "abc"} {
+		got, cursor := "", ""
+		for range 3 {
+			page, err := jobs.Page(ctx, nil, Order(order, "wait", "name"), Limit(1), After(cursor))
+			if err != nil || len(page.Items) != 1 {
+				t.Fatal(order, page, err)
+			}
+			got, cursor = got+page.Items[0].Name, page.Next
+		}
+		if got != want || cursor != "" {
+			t.Errorf("%s: got %s, want %s, next %q", order, got, want, cursor)
+		}
+	}
+	// Whole seconds as text, or a fraction, are no key that Page wrote.
+	order := []tableOrder{{index: jobs.pk[0]}}
+	for _, key := range []string{`"1h"`, "1.5", "99999999999999999999"} {
+		body, err := json.Marshal(encodedCursor{Fingerprint: jobs.fingerprint(order), Keys: []jsontext.Value{jsontext.Value(key)}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := jobs.Page(ctx, nil, After(base64.RawURLEncoding.EncodeToString(body))); !errors.Is(err, ErrBadCursor) {
+			t.Error(key, err)
+		}
+	}
+}
+
 // The condition starts with a plain bound on the first sort column, from
 // which a database can start an index scan; it cannot from an OR.
 func TestCursorBound(t *testing.T) {

@@ -15,6 +15,10 @@
 
 - `Page` and `After` begin the cursor condition with a bound on the first sort column, `created_at <= x AND (…)`. PostgreSQL and SQLite now start reading an index on the sort columns at the cursor; they read it from its beginning before, so a page took longer the further it was. The rows of each page are the same, and cursors from earlier versions stay valid. On a million rows, a page in the middle took 0.2 ms instead of 22 ms on PostgreSQL and 0.07 ms instead of 90 ms on SQLite. MySQL chooses the same plan as before.
 
+### Fixed
+
+- `Page` sorts by a `time.Duration` column. It failed with `ErrBadCursor` when there was a next page, because `encoding/json/v2` has no default form for a duration; the cursor now holds its nanoseconds. `InsertAll` and `UpsertAll` accept a `time.Duration` key for the same reason.
+
 ## [mysql 0.2.2] - 2026-12-20
 
 Released as `mysql/v0.2.2`.

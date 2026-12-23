@@ -13,6 +13,7 @@ import (
 	"math"
 	"reflect"
 	"strings"
+	"time"
 )
 
 // Page is one page of rows. Next is empty on the last page.
@@ -117,7 +118,7 @@ func (t *Table[T]) encodeCursor(row *T, order []tableOrder) (string, error) {
 	v := reflect.ValueOf(row).Elem()
 	token := encodedCursor{Fingerprint: t.fingerprint(order), Keys: make([]jsontext.Value, len(order))}
 	for i, term := range order {
-		key, err := json.Marshal(t.field(v, term.index).Interface())
+		key, err := json.Marshal(sortKey(t.field(v, term.index).Interface()))
 		if err != nil {
 			return "", classify(ErrBadCursor, err)
 		}
@@ -154,12 +155,25 @@ func (t *Table[T]) decodeCursor(cursor string, order []tableOrder) ([]any, error
 			return nil, classify(ErrBadCursor, errors.New("cursor key is NULL"))
 		}
 		p := reflect.New(t.columns[term.index].typ)
-		if err := json.Unmarshal(token.Keys[i], p.Interface()); err != nil {
+		target := p.Interface()
+		if d, ok := target.(*time.Duration); ok {
+			target = (*int64)(d)
+		}
+		if err := json.Unmarshal(token.Keys[i], target); err != nil {
 			return nil, classify(ErrBadCursor, err)
 		}
 		values[i] = p.Elem().Interface()
 	}
 	return values, nil
+}
+
+// sortKey returns the value whose JSON stands for v in a cursor or batch
+// key: a time.Duration, which json/v2 refuses, as its nanoseconds.
+func sortKey(v any) any {
+	if d, ok := v.(time.Duration); ok {
+		return int64(d)
+	}
+	return v
 }
 
 // writeCursor writes the condition that selects the rows after values. With

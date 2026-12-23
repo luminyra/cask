@@ -45,8 +45,8 @@ func pages(t *testing.T, db *cask.DB) {
 	}
 	keys := []string{"id", "priority", "label", "at", "wait", "score"}
 	for _, spec := range []string{
-		"", "-id", "at", "-at", "at,-id", "-at,id", "score,-priority", "-score,priority,-id",
-		"priority,-label,at", "-priority,label,-at,id", "label,-at", "-label,-score,at,-id",
+		"", "-id", "at", "-at", "at,-id", "-at,id", "wait", "-wait,id", "score,-priority", "-score,priority,-id",
+		"priority,-label,at", "-priority,label,-at,id", "label,-wait", "-label,-score,wait,-id",
 	} {
 		order := cask.Order(spec, keys...)
 		for _, filter := range []any{nil, cask.Args{"priority": 1}} {
