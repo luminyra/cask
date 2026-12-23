@@ -6,6 +6,10 @@
 
 - The module `github.com/luminyra/cask/casktest` gives each integration test a PostgreSQL schema of its own, dropped when the test ends: `Open` returns a migrated DB, and `URL` a connection URL for a program that opens its own pool. The database comes from an environment variable that the caller names.
 
+## [0.8.0] - 2026-12-23
+
+Released as `v0.8.0`.
+
 ### Added
 
 - `cask.Time` maps a timestamp column in the layout of `Dialect.TimeArg` to a struct field: it scans a timestamp or an integer of Unix microseconds, with NULL as the zero time, and cask encodes it for the dialect as a query parameter, filter value or `Table` field. Libraries that keep times as integers on SQLite can read rows with `Get` and `List` instead of a loop over `sql.Rows`.
