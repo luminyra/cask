@@ -143,6 +143,12 @@ db, err := cask.Open("mysql", cfg.Database, cask.Config{Dialect: mysql.Dialect})
   `sql.NullString`, with `ErrBadCursor`, whatever the rows hold. Tokens carry
   sort keys and a table and order fingerprint. They are unsigned and should
   be treated as opaque.
+- A later page costs as little as the first when an index holds the filtered
+  columns and then the sort columns, such as `(app, created_at, id)`. The
+  condition starts with a bound on the first sort column, from which
+  PostgreSQL and SQLite start reading the index. MySQL may still read the
+  index from its beginning to satisfy the order, which takes longer the
+  further the page is.
 - Migrations are forward-only. Keep the names and bytes of applied files.
   PostgreSQL migration waiters retry the session lock every 100 ms outside
   a transaction so concurrent index builds can finish. A context deadline

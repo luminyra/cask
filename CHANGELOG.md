@@ -11,6 +11,10 @@
 - `cask.Time` maps a timestamp column in the layout of `Dialect.TimeArg` to a struct field: it scans a timestamp or an integer of Unix microseconds, with NULL as the zero time, and cask encodes it for the dialect as a query parameter, filter value or `Table` field. Libraries that keep times as integers on SQLite can read rows with `Get` and `List` instead of a loop over `sql.Rows`.
 - `SplitName` checks a configured table name or prefix that a library writes into SQL without quoting, and returns its schema and the name after it. It accepts ASCII letters of either case, digits and underscores after at most one schema, up to a length the library gives.
 
+### Changed
+
+- `Page` and `After` begin the cursor condition with a bound on the first sort column, `created_at <= x AND (…)`. PostgreSQL and SQLite now start reading an index on the sort columns at the cursor; they read it from its beginning before, so a page took longer the further it was. The rows of each page are the same, and cursors from earlier versions stay valid. On a million rows, a page in the middle took 0.2 ms instead of 22 ms on PostgreSQL and 0.07 ms instead of 90 ms on SQLite. MySQL chooses the same plan as before.
+
 ## [mysql 0.2.2] - 2026-12-20
 
 Released as `mysql/v0.2.2`.

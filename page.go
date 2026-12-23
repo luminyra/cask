@@ -162,8 +162,23 @@ func (t *Table[T]) decodeCursor(cursor string, order []tableOrder) ([]any, error
 	return values, nil
 }
 
+// writeCursor writes the condition that selects the rows after values. With
+// several sort columns it begins with a bound on the first, which the rest
+// implies: a database starts an index scan from such a bound, but reads the
+// index from its beginning when it sees only the OR.
 func (t *Table[T]) writeCursor(b *statementBuilder, order []tableOrder, values []any) {
 	b.WriteByte('(')
+	bounded := len(order) > 1
+	if bounded {
+		b.WriteString(t.columns[order[0].index].sql)
+		if order[0].desc {
+			b.WriteString(" <= ")
+		} else {
+			b.WriteString(" >= ")
+		}
+		b.bind(values[0])
+		b.WriteString(" AND (")
+	}
 	for i, term := range order {
 		if i != 0 {
 			b.WriteString(" OR ")
@@ -181,6 +196,9 @@ func (t *Table[T]) writeCursor(b *statementBuilder, order []tableOrder, values [
 			b.WriteString(" > ")
 		}
 		b.bind(values[i])
+		b.WriteByte(')')
+	}
+	if bounded {
 		b.WriteByte(')')
 	}
 	b.WriteByte(')')

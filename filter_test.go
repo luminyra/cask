@@ -641,3 +641,24 @@ func TestUpdateWhereRejectsUpdated(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// The condition starts with a plain bound on the first sort column, from
+// which a database can start an index scan; it cannot from an OR.
+func TestCursorBound(t *testing.T) {
+	tbl := productTable(t, sqliteDB(t, Config{}))
+	for _, tc := range []struct{ order, want string }{
+		{"", `(("id" > ?))`},
+		{"rank", `("rank" >= ? AND (("rank" > ?) OR ("rank" = ? AND "id" > ?)))`},
+		{"-rank,name", `("rank" <= ? AND (("rank" < ?) OR ("rank" = ? AND "name" > ?) OR ("rank" = ? AND "name" = ? AND "id" > ?)))`},
+	} {
+		order, err := tbl.sortOrder(Order(tc.order, "rank", "name"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		b := statementBuilder{dialect: SQLite}
+		tbl.writeCursor(&b, order, []any{1, 2, 3}[:len(order)])
+		if b.String() != tc.want {
+			t.Errorf("order %q:\n got %s\nwant %s", tc.order, b.String(), tc.want)
+		}
+	}
+}

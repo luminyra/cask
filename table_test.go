@@ -63,7 +63,7 @@ func TestTableGolden(t *testing.T) {
 				t.Fatal(err)
 			}
 			page, args, err := table.selectionSQL(t.Context(), userFilter{Tenant: tenant}, selection{limit: 21, hasLimit: true, cursor: cursor, hasAfter: true}, order)
-			if err != nil || !reflect.DeepEqual(args, []any{tenant, created, created, id, 21}) {
+			if err != nil || !reflect.DeepEqual(args, []any{tenant, created, created, created, id, 21}) {
 				t.Fatal(page, args, err)
 			}
 			got := []string{table.insertSQL, table.makeUpdate([]int{table.byName["name"]}), table.upsertSQL(1, p, table.returnUpsert), find, page}

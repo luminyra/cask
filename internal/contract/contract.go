@@ -224,6 +224,7 @@ func Run(t *testing.T, cfg cask.Config, pool *sql.DB) {
 			t.Fatal(n, err)
 		}
 	})
+	t.Run("pages", func(t *testing.T) { pages(t, db) })
 	t.Run("transactions", func(t *testing.T) {
 		abort := errors.New("abort")
 		called := false
