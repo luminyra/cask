@@ -4,7 +4,7 @@ go 1.27
 
 require (
 	github.com/jackc/pgx/v5 v5.13.0
-	github.com/luminyra/cask v0.7.0
+	github.com/luminyra/cask v0.8.0
 )
 
 require (

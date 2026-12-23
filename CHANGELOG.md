@@ -2,9 +2,17 @@
 
 ## [Unreleased]
 
+## [casktest 0.1.0, mysql 0.2.3] - 2026-12-23
+
+Released as `casktest/v0.1.0`, `mysql/v0.2.3`.
+
 ### Added (casktest)
 
 - The module `github.com/luminyra/cask/casktest` gives each integration test a PostgreSQL schema of its own, dropped when the test ends: `Open` returns a migrated DB, and `URL` a connection URL for a program that opens its own pool. The database comes from an environment variable that the caller names.
+
+### Changed
+
+- mysql requires cask v0.8.0.
 
 ## [0.8.0] - 2026-12-23
 
