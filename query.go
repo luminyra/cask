@@ -65,8 +65,21 @@ func (db *DB) exec(ctx context.Context, stmt Statement, args []any) (result sql.
 	if finish != nil {
 		defer func() { finish(err) }()
 	}
-	result, err = conn.ExecContext(ctx, stmt.SQL, args...)
+	err = send(conn, func() (err error) {
+		result, err = conn.ExecContext(ctx, stmt.SQL, args...)
+		return err
+	})
 	return result, db.driverError(stmt.Op, stmt.Table, err)
+}
+
+// send runs do, which sends a statement on conn, and does so again when that
+// is a pool and the statement never left. In a transaction it cannot: that is
+// gone with its connection.
+func send(conn Querier, do func() error) error {
+	if _, ok := conn.(*sql.Tx); ok {
+		return do()
+	}
+	return onPool(neverSent, do)
 }
 
 // parameters returns args with each Time encoded for the dialect. It reports
@@ -103,7 +116,11 @@ func (db *DB) query(ctx context.Context, stmt Statement, args []any, write bool,
 	if finish != nil {
 		defer func() { finish(err) }()
 	}
-	rows, err := conn.QueryContext(ctx, stmt.SQL, args...)
+	var rows *sql.Rows
+	err = send(conn, func() (err error) {
+		rows, err = conn.QueryContext(ctx, stmt.SQL, args...)
+		return err
+	})
 	if err != nil {
 		return db.driverError(stmt.Op, stmt.Table, err)
 	}

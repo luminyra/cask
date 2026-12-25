@@ -100,8 +100,10 @@ difference: before it uses a pooled connection, it looks whether the server
 has closed it, and has `database/sql` take another. pgx alone looks only at
 one that was not used for a second. So after a restart of the server, the
 first statements do not fail. The look takes no round trip, well under a
-microsecond; on Windows it does nothing. `sql.Open(postgres.Driver, url)`
-gives the same to code without cask.
+microsecond; on Windows it does nothing. As with pgx, the files that the URL
+names, such as a password file or a certificate, are read for each new
+connection. `sql.Open(postgres.Driver, url)` gives the same to code without
+cask.
 
 ### MySQL and SQLite
 
@@ -141,14 +143,19 @@ db, err := cask.Open("mysql", cfg.Database, cask.Config{Dialect: mysql.Dialect})
   Schedule external effects with `AfterCommit` or stage messages in
   dove/outbox with `TxOf`.
 - After a restart of the server, or when it ended their sessions, the pooled
-  connections are lost. Two things keep that from your callers. With the
-  driver of [`cask/postgres`](#postgresql), a connection that was lost while it
-  was in the pool is never used. And when one is lost while `Tx` begins, `Tx`
-  begins again on another, with any driver: at most once for each connection
-  of the pool and once more, for five seconds. Nothing but the BEGIN runs
-  again: a transaction that loses its connection later fails, and so does a
-  statement outside a transaction that was under way, since the server may
-  have run it. While the server is away, both fail at once.
+  connections are lost. Two things keep that from your callers. The driver of
+  [`cask/postgres`](#postgresql) does not use a connection once the server has
+  closed it. And when one is lost while `Tx` begins, `Tx` begins again on
+  another, at most twice and for five seconds; so does a statement that the
+  driver says it never sent, as may happen in a full pool. With pgx's own
+  driver that is not enough for a pool with several lost connections. Nothing
+  that may have reached the server runs again but the BEGIN: a transaction that
+  loses its connection later fails, and so does a statement outside a
+  transaction that was under way. While the server is away, both fail at once.
+- **When the connection is lost at COMMIT, `Tx` fails though the transaction
+  may be in the database.** Nobody can tell from the error. Before you run it
+  again, look whether it is there, or make it safe to run twice, such as with
+  a unique key of the request.
 - Read replicas are opt-in per context. A transaction always stays on the
   primary. Register `DB.Ping` as a readiness check for every configured pool.
 - Use `Table.Update` with a version column for optimistic locking. Upserts
