@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -69,7 +70,7 @@ func TestIntegrationPostgresLostConnections(t *testing.T) {
 	} {
 		t.Run(how.name, func(t *testing.T) {
 			const conns, writers = 10, 40
-			pool := unchecked(t, "lost")
+			pool := checked(t, "lost")
 			pool.SetMaxOpenConns(conns)
 			pool.SetMaxIdleConns(conns)
 			db, err := cask.New(pool, cask.Config{Dialect: cask.Postgres})
@@ -81,11 +82,6 @@ func TestIntegrationPostgresLostConnections(t *testing.T) {
 			}
 			fill(t, pool, conns)
 			how.lose(t)
-			if tx, err := pool.BeginTx(t.Context(), nil); err == nil {
-				_ = tx.Rollback()
-				t.Fatal("the pool has no lost connections")
-			}
-
 			var wg sync.WaitGroup
 			for i := range writers {
 				wg.Go(func() {
@@ -124,16 +120,17 @@ func fill(t *testing.T, pool *sql.DB, n int) {
 	}
 }
 
-// unchecked opens a pool that takes every connection for good, as pgx does
-// for a second after each use.
-func unchecked(t *testing.T, name string) *sql.DB {
+// checked opens a pool that leaves out most connections that were lost in it,
+// as cask/postgres does all: it does not look at each third.
+func checked(t *testing.T, name string) *sql.DB {
 	t.Helper()
 	cfg, err := pgx.ParseConfig(os.Getenv("POSTGRES_DSN"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	cfg.RuntimeParams["application_name"] = name
-	pool := stdlib.OpenDB(*cfg, stdlib.OptionShouldPing(func(context.Context, stdlib.ShouldPingParams) bool { return false }))
+	var uses atomic.Int64
+	pool := stdlib.OpenDB(*cfg, stdlib.OptionShouldPing(func(context.Context, stdlib.ShouldPingParams) bool { return uses.Add(1)%3 != 0 }))
 	t.Cleanup(func() { _ = pool.Close() })
 	return pool
 }

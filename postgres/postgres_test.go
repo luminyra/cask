@@ -6,11 +6,16 @@ import (
 	"errors"
 	"net"
 	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgproto3"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/luminyra/cask/postgres"
@@ -30,6 +35,8 @@ type session struct {
 	conn    net.Conn
 	b       *pgproto3.Backend
 	queries []string
+
+	password string
 }
 
 func start(t *testing.T, cfg *tls.Config) (*server, *sql.DB) {
@@ -75,7 +82,18 @@ func (s *server) serve(c net.Conn) {
 	if err != nil {
 		return
 	}
+	b.Send(&pgproto3.AuthenticationCleartextPassword{})
+	if b.Flush() != nil || b.SetAuthType(pgproto3.AuthTypeCleartextPassword) != nil {
+		return
+	}
+	m, err = b.Receive()
+	if err != nil {
+		return
+	}
 	v := &session{conn: c, b: b}
+	if p, ok := m.(*pgproto3.PasswordMessage); ok {
+		v.password = p.Password
+	}
 	s.mu.Lock()
 	s.sessions = append(s.sessions, v)
 	s.mu.Unlock()
@@ -188,6 +206,15 @@ func TestLostConnections(t *testing.T) {
 					t.Errorf("sessions %q", got)
 				}
 			})
+			t.Run("one that was not used for a second is pinged", func(t *testing.T) {
+				s, pool := start(t, cfg)
+				warm(t, pool)
+				time.Sleep(1100 * time.Millisecond)
+				query(t, pool, "two")
+				if got := s.seen(); !equal(got, append(warmed, ping, "two")) {
+					t.Errorf("sessions %q", got)
+				}
+			})
 			t.Run("one with a notice is, after a ping", func(t *testing.T) {
 				s, pool := start(t, cfg)
 				warm(t, pool)
@@ -230,5 +257,73 @@ func TestOpen(t *testing.T) {
 	_ = c.Close()
 	if _, err := d.Open("postgres://ann@db:port/shop"); err == nil {
 		t.Error("a URL with no number for its port was taken")
+	}
+}
+
+// A server that is away, behind a proxy that takes connections all the same,
+// is called once by each statement and BEGIN. The error tells cask.
+func TestHangsUpAtOnce(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	var calls atomic.Int64
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			calls.Add(1)
+			_ = c.Close()
+		}
+	}()
+	pool, err := sql.Open(postgres.Driver, "postgres://ann:x@"+l.Addr().String()+"/shop?sslmode=disable")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	_, err = pool.BeginTx(t.Context(), nil)
+	failed, ok := errors.AsType[interface {
+		error
+		ConnectFailed() bool
+	}](err)
+	if !ok || !failed.ConnectFailed() || calls.Load() != 1 {
+		t.Errorf("%v after %d calls", err, calls.Load())
+	}
+	if _, ok := errors.AsType[*pgconn.ConnectError](err); !ok {
+		t.Errorf("pgx's error is lost: %T", err)
+	}
+}
+
+// The files that a URL names are read for each connection.
+func TestNewPassword(t *testing.T) {
+	s, _ := start(t, nil)
+	host, port, err := net.SplitHostPort(s.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "pgpass")
+	write := func(password string) {
+		t.Helper()
+		if err := os.WriteFile(file, []byte(host+":"+port+":*:*:"+password+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("old")
+	pool, err := sql.Open(postgres.Driver, "postgres://ann@"+s.Addr().String()+"/shop?sslmode=disable&passfile="+url.QueryEscape(file))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	pool.SetMaxIdleConns(0) // a new connection each time
+	query(t, pool, "one")
+	write("new")
+	query(t, pool, "two")
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if got := []string{s.sessions[0].password, s.sessions[1].password}; !slices.Equal(got, []string{"old", "new"}) {
+		t.Errorf("passwords %q", got)
 	}
 }

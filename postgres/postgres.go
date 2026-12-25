@@ -35,16 +35,37 @@ func (d checked) Open(dsn string) (driver.Conn, error) {
 }
 
 func (checked) OpenConnector(dsn string) (driver.Connector, error) {
-	cfg, err := pgx.ParseConfig(dsn)
+	// For its error; see Connect.
+	if _, err := pgx.ParseConfig(dsn); err != nil {
+		return nil, err
+	}
+	return connector(dsn), nil
+}
+
+type connector string
+
+// Connect parses the DSN anew, as pgx's driver does, for that reads the files
+// it names too. A password or certificate may have changed since.
+func (c connector) Connect(ctx context.Context) (driver.Conn, error) {
+	cfg, err := pgx.ParseConfig(string(c))
 	if err != nil {
 		return nil, err
 	}
-	return connector{stdlib.GetConnector(*cfg, stdlib.OptionShouldPing(shouldPing))}, nil
+	conn, err := stdlib.GetConnector(*cfg, stdlib.OptionShouldPing(shouldPing)).Connect(ctx)
+	if err != nil {
+		return nil, connectError{err}
+	}
+	return conn, nil
 }
 
-type connector struct{ driver.Connector }
-
 func (connector) Driver() driver.Driver { return checked{} }
+
+// connectError tells cask that no connection was made, so that it does not
+// take the error for the loss of a pooled one, and try again at once.
+type connectError struct{ error }
+
+func (e connectError) Unwrap() error     { return e.error }
+func (connectError) ConnectFailed() bool { return true }
 
 // shouldPing has pgx ping a pooled connection before its next use, and
 // database/sql take another if that fails. pgx alone pings after a second

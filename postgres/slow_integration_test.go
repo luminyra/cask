@@ -40,7 +40,7 @@ func TestIntegrationSlowWrites(t *testing.T) {
 		}
 		return slow{c.(*net.TCPConn)}, nil
 	}
-	pool := sql.OpenDB(connector{stdlib.GetConnector(*cfg, stdlib.OptionShouldPing(shouldPing))})
+	pool := sql.OpenDB(stdlib.GetConnector(*cfg, stdlib.OptionShouldPing(shouldPing)))
 	pool.SetMaxOpenConns(1)
 	done := make(chan error, 1)
 	go func() {
