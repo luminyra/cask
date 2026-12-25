@@ -10,6 +10,7 @@
 ### Added (postgres)
 
 - The module `github.com/luminyra/cask/postgres` registers pgx's driver as `postgres.Driver`, with a check that pgx leaves out: a pooled connection that the server has closed is not used, also within a second of its last use. After a restart of PostgreSQL the first statements failed with `57P01` or `conn closed`, up to one for each pooled connection; outside a transaction they cannot be repeated, since the server may have run them. The check looks at the socket, without a round trip. To use it, import the module in place of `github.com/jackc/pgx/v5/stdlib` and open the pool with `postgres.Driver` in place of `"pgx"`.
+- Errors of `postgres.Driver` about a connection string quote nothing of it. pgx's quote it with the password masked, but not in `password = secret`, with spaces around the `=`, nor in some other forms. They came from `sql.Open`, and from any query once a certificate that the string names was gone.
 
 ## [casktest 0.1.0, mysql 0.2.3] - 2026-12-23
 

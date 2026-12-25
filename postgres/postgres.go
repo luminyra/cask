@@ -12,6 +12,9 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
+	"errors"
+	"fmt"
+	"io/fs"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -36,7 +39,7 @@ func (d checked) Open(dsn string) (driver.Conn, error) {
 
 func (checked) OpenConnector(dsn string) (driver.Connector, error) {
 	// For its error; see Connect.
-	if _, err := pgx.ParseConfig(dsn); err != nil {
+	if _, err := parse(dsn); err != nil {
 		return nil, err
 	}
 	return connector(dsn), nil
@@ -47,7 +50,7 @@ type connector string
 // Connect parses the DSN anew, as pgx's driver does, for that reads the files
 // it names too. A password or certificate may have changed since.
 func (c connector) Connect(ctx context.Context) (driver.Conn, error) {
-	cfg, err := pgx.ParseConfig(string(c))
+	cfg, err := parse(string(c))
 	if err != nil {
 		return nil, err
 	}
@@ -59,6 +62,21 @@ func (c connector) Connect(ctx context.Context) (driver.Conn, error) {
 }
 
 func (connector) Driver() driver.Driver { return checked{} }
+
+// parse is pgx.ParseConfig with errors that hold nothing of the DSN. Those of
+// pgx quote it, and mask a password only where they find one, which is not in
+// "password = secret".
+func parse(dsn string) (*pgx.ConnConfig, error) {
+	cfg, err := pgx.ParseConfig(dsn)
+	if err == nil {
+		return cfg, nil
+	}
+	// A file may go missing long after Open. Its path is of the DSN too.
+	if file, ok := errors.AsType[*fs.PathError](err); ok {
+		return nil, fmt.Errorf("postgres: cannot %s a file that the connection string names: %w", file.Op, file.Err)
+	}
+	return nil, errors.New("postgres: the connection string is invalid; it is not quoted here, for it may hold a password")
+}
 
 // connectError tells cask that no connection was made, so that it does not
 // take the error for the loss of a pooled one, and try again at once.

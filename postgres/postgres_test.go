@@ -3,13 +3,16 @@ package postgres_test
 import (
 	"crypto/tls"
 	"database/sql"
+	"encoding/pem"
 	"errors"
+	"io/fs"
 	"net"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -257,6 +260,59 @@ func TestOpen(t *testing.T) {
 	_ = c.Close()
 	if _, err := d.Open("postgres://ann@db:port/shop"); err == nil {
 		t.Error("a URL with no number for its port was taken")
+	}
+}
+
+// Neither the text of an error nor what it wraps has anything of the DSN.
+func TestErrorsHideTheDSN(t *testing.T) {
+	hidden := func(t *testing.T, err error) {
+		t.Helper()
+		if err == nil {
+			t.Fatal("no error")
+		}
+		if strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("the error quotes the DSN: %v", err)
+		}
+		if _, ok := errors.AsType[*pgconn.ParseConfigError](err); ok {
+			t.Error("the error wraps pgx's, which has the DSN")
+		}
+	}
+	for _, dsn := range []string{
+		"host=db password = hunter2 port=x",
+		"host=db password = 'hunter2' port=x",
+		"host=db PASSWORD=hunter2 port=x",
+		`host=db password=a\ hunter2 port=x`,
+		"host=db password hunter2",
+		"postgres://ann@db/shop?connect_timeout=hunter2",
+	} {
+		_, err := sql.Open(postgres.Driver, dsn)
+		hidden(t, err)
+		_, err = new(stdlib.Driver).Open(dsn)
+		if err == nil || !strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("pgx hides it by itself in %q: %v", dsn, err)
+		}
+	}
+
+	// The DSN is parsed anew for each connection, and then a file may be gone.
+	tlsServer := httptest.NewTLSServer(nil)
+	defer tlsServer.Close()
+	file := filepath.Join(t.TempDir(), "hunter2.pem")
+	ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: tlsServer.Certificate().Raw})
+	if err := os.WriteFile(file, ca, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pool, err := sql.Open(postgres.Driver, "host=127.0.0.1 port=1 user=ann password = hunter2 sslmode=verify-ca sslrootcert="+file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	err = pool.PingContext(t.Context())
+	hidden(t, err)
+	if !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the error does not say that the file is gone: %v", err)
 	}
 }
 

@@ -102,7 +102,8 @@ one that was not used for a second. So after a restart of the server, the
 first statements do not fail. The look takes no round trip, well under a
 microsecond; on Windows it does nothing. As with pgx, the files that the URL
 names, such as a password file or a certificate, are read for each new
-connection. `sql.Open(postgres.Driver, url)` gives the same to code without
+connection. An error about the URL quotes nothing of it, where pgx's can show
+the password. `sql.Open(postgres.Driver, url)` gives the same to code without
 cask.
 
 ### MySQL and SQLite
