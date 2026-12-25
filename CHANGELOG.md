@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- `Tx` begins on another connection when the pooled one is lost. After a restart of PostgreSQL, or when it ended its sessions, the first transactions failed with `57P01` or `conn closed`, up to one for each connection used in the second before, as pgx checks only those that were idle for longer. Only a failed BEGIN is tried again, at most once for each connection of the pool and once more, for up to five seconds, and not after the context ends. Transactions that lose their connection later, and statements outside a transaction, still fail and never run twice. A transaction whose connection is good makes no further round trip.
+
 ## [casktest 0.1.0, mysql 0.2.3] - 2026-12-23
 
 Released as `casktest/v0.1.0`, `mysql/v0.2.3`.

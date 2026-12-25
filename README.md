@@ -125,6 +125,14 @@ db, err := cask.Open("mysql", cfg.Database, cask.Config{Dialect: mysql.Dialect})
   Serialization failures and deadlocks can retry the entire callback.
   Schedule external effects with `AfterCommit` or stage messages in
   dove/outbox with `TxOf`.
+- After a restart of the server, or when it ended their sessions, the pooled
+  connections are lost, and the driver may notice only when it uses one: pgx
+  checks a connection before use only when it was idle for over a second. `Tx`
+  then begins on another connection, until it has one that works, for at most
+  as many attempts as the pool has connections, and one more, and for five
+  seconds. Nothing but the BEGIN runs again: a transaction that loses its
+  connection later fails, and so does a statement outside a transaction, since
+  the server may have run it. While the server is away, `Tx` fails at once.
 - Read replicas are opt-in per context. A transaction always stays on the
   primary. Register `DB.Ping` as a readiness check for every configured pool.
 - Use `Table.Update` with a version column for optimistic locking. Upserts

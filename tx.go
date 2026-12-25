@@ -73,7 +73,7 @@ func (db *DB) TxWith(ctx context.Context, opts sql.TxOptions, fn func(context.Co
 }
 
 func (db *DB) txAttempt(ctx context.Context, opts sql.TxOptions, fn func(context.Context) error) ([]func(context.Context), error) {
-	tx, err := db.begin(ctx, db.pool, &opts)
+	tx, err := db.begin(ctx, db.beginOnPool, &opts)
 	if err != nil {
 		return nil, err
 	}
@@ -102,16 +102,12 @@ func (db *DB) txAttempt(ctx context.Context, opts sql.TxOptions, fn func(context
 	return callbacks, err
 }
 
-type txBeginner interface {
-	BeginTx(context.Context, *sql.TxOptions) (*sql.Tx, error)
-}
-
-func (db *DB) begin(ctx context.Context, conn txBeginner, opts *sql.TxOptions) (*sql.Tx, error) {
+func (db *DB) begin(ctx context.Context, beginTx func(context.Context, *sql.TxOptions) (*sql.Tx, error), opts *sql.TxOptions) (*sql.Tx, error) {
 	// database/sql rolls the transaction back when the BeginTx context ends,
 	// so it must be the caller's: a hook that bounds or cancels its own
 	// context when the begin statement finishes would end every transaction.
 	_, done := db.observe(ctx, Statement{Op: "begin"})
-	tx, err := conn.BeginTx(ctx, opts)
+	tx, err := beginTx(ctx, opts)
 	err = db.driverError("begin", "", err)
 	if done != nil {
 		delivered := false

@@ -333,7 +333,7 @@ func (db *DB) migrateFile(ctx context.Context, conn *sql.Conn, script migrationS
 		}
 		return db.applyNonTransactional(ctx, conn, script)
 	}
-	tx, err := db.begin(ctx, conn, nil)
+	tx, err := db.begin(ctx, conn.BeginTx, nil)
 	if err != nil {
 		return err
 	}
