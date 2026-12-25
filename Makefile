@@ -1,7 +1,7 @@
 GO ?= go
 COVER_MIN ?= 95
 COUNT ?= 10
-MODULES := . mysql caskvet casktest
+MODULES := . mysql postgres caskvet casktest
 # casktest needs a PostgreSQL server, so make integration covers it.
 COVERED := $(filter-out casktest,$(MODULES))
 export GOWORK := off

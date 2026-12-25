@@ -6,6 +6,10 @@
 
 - `Tx` begins on another connection when the pooled one is lost. After a restart of PostgreSQL, or when it ended its sessions, the first transactions failed with `57P01` or `conn closed`, up to one for each connection used in the second before, as pgx checks only those that were idle for longer. Only a failed BEGIN is tried again, at most once for each connection of the pool and once more, for up to five seconds, and not after the context ends. Transactions that lose their connection later, and statements outside a transaction, still fail and never run twice. A transaction whose connection is good makes no further round trip.
 
+### Added (postgres)
+
+- The module `github.com/luminyra/cask/postgres` registers pgx's driver as `postgres.Driver`, with a check that pgx leaves out: a pooled connection that the server has closed is not used, also within a second of its last use. After a restart of PostgreSQL the first statements outside a transaction failed; they cannot be repeated, since the server may have run them. The check looks at the socket, without a round trip. To use it, import the module in place of `github.com/jackc/pgx/v5/stdlib` and open the pool with `postgres.Driver` in place of `"pgx"`. `Tx` still begins again on its own, for a connection that is lost during the BEGIN.
+
 ## [casktest 0.1.0, mysql 0.2.3] - 2026-12-23
 
 Released as `casktest/v0.1.0`, `mysql/v0.2.3`.

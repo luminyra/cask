@@ -22,7 +22,9 @@ const reconnectWithin = 5 * time.Second
 //
 // Drivers tell database/sql of a lost connection, so that it takes another,
 // only if they notice before they send. pgx checks a connection that was idle
-// for more than a second, and trusts one that was used since.
+// for more than a second, and trusts one that was used since. The driver of
+// cask/postgres checks every one; what is left then is a connection that is
+// lost during the BEGIN.
 func (db *DB) beginOnPool(ctx context.Context, opts *sql.TxOptions) (*sql.Tx, error) {
 	tx, err := db.pool.BeginTx(ctx, opts)
 	if err == nil || !lostConnection(err) {
