@@ -75,7 +75,9 @@ type Config struct {
     Database cask.PoolConfig `toml:"database"`
 }
 
-db, err := cask.Open("pgx", cfg.Database, cask.Config{Dialect: cask.Postgres})
+import "github.com/luminyra/cask/postgres"
+
+db, err := cask.Open(postgres.Driver, cfg.Database, cask.Config{Dialect: cask.Postgres})
 ```
 
 `PoolConfig.OpenPool` opens only the `*sql.DB`, for a replica or for a pool
@@ -90,7 +92,20 @@ password = "s3cret" # optional: added to the URL, and hidden in logs
 max_open_conns = 20
 ```
 
-Use `cask.Postgres` with a PostgreSQL driver. For MySQL, use the dialect from
+### PostgreSQL
+
+`cask.Postgres` works with any PostgreSQL driver. The driver of
+`github.com/luminyra/cask/postgres`, a module of its own, is pgx's with one
+difference: before it uses a pooled connection, it looks whether the server
+has closed it, and has `database/sql` take another. pgx alone looks only at
+one that was not used for a second. So after a restart of the server, the
+first statements do not fail. The look takes no round trip, well under a
+microsecond; on Windows it does nothing. `sql.Open(postgres.Driver, url)`
+gives the same to code without cask.
+
+### MySQL and SQLite
+
+For MySQL, use the dialect from
 `github.com/luminyra/cask/mysql` to classify duplicate-key errors and deadlocks.
 With modernc.org/sqlite, add `_time_format=sqlite` to the DSN so that times
 outside UTC can be read back. MySQL counts changed rows, so `UpdateWhere`
@@ -126,13 +141,14 @@ db, err := cask.Open("mysql", cfg.Database, cask.Config{Dialect: mysql.Dialect})
   Schedule external effects with `AfterCommit` or stage messages in
   dove/outbox with `TxOf`.
 - After a restart of the server, or when it ended their sessions, the pooled
-  connections are lost, and the driver may notice only when it uses one: pgx
-  checks a connection before use only when it was idle for over a second. `Tx`
-  then begins on another connection, until it has one that works, for at most
-  as many attempts as the pool has connections, and one more, and for five
-  seconds. Nothing but the BEGIN runs again: a transaction that loses its
-  connection later fails, and so does a statement outside a transaction, since
-  the server may have run it. While the server is away, `Tx` fails at once.
+  connections are lost. Two things keep that from your callers. With the
+  driver of [`cask/postgres`](#postgresql), a connection that was lost while it
+  was in the pool is never used. And when one is lost while `Tx` begins, `Tx`
+  begins again on another, with any driver: at most once for each connection
+  of the pool and once more, for five seconds. Nothing but the BEGIN runs
+  again: a transaction that loses its connection later fails, and so does a
+  statement outside a transaction that was under way, since the server may
+  have run it. While the server is away, both fail at once.
 - Read replicas are opt-in per context. A transaction always stays on the
   primary. Register `DB.Ping` as a readiness check for every configured pool.
 - Use `Table.Update` with a version column for optimistic locking. Upserts
@@ -296,7 +312,7 @@ which accounts for most of its difference.
 
 ## Development
 
-Run `make check` to verify the core, MySQL, caskvet and casktest modules. Run
+Run `make check` to verify the core, PostgreSQL, MySQL, caskvet and casktest modules. Run
 `make integration` to test SQLite and disposable PostgreSQL 18.7 and
 MySQL 8.4.13 containers, and casktest. In the Luminyra workspace the integration target
 also runs a dove/outbox transaction contract on each database. Run
