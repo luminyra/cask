@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.8.1, postgres 0.1.0] - 2026-12-27
+
+Released as `v0.8.1`, `postgres/v0.1.0`.
+
 ### Fixed
 
 - `Tx` begins on another connection when the pooled one is lost during its BEGIN, such as at a restart of the server: at most twice more, for up to five seconds. It does not when no connection could be made, as `cask/postgres` tells, nor when PgBouncer had none for too long. A transaction that loses its connection later still fails and never runs twice.
