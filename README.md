@@ -106,6 +106,12 @@ connection. An error about the URL quotes nothing of it, where pgx's can show
 the password. `sql.Open(postgres.Driver, url)` gives the same to code without
 cask.
 
+For a service that already owns a primary `*pgxpool.Pool`, call
+`postgres.MigratePool(ctx, pool, files)` outside application transactions.
+It runs the same migrations and checksum checks as `DB.Migrate`. Success
+returns the session to the pool. Failure discards that session so the next
+borrower cannot inherit an advisory lock. The service still owns the pool.
+
 ### MySQL and SQLite
 
 For MySQL, use the dialect from

@@ -15,10 +15,13 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
+	"github.com/luminyra/cask"
 )
 
 // Driver is the name of the driver, for cask.Open, cask.PoolConfig.OpenPool and
@@ -26,6 +29,57 @@ import (
 const Driver = "cask-pgx"
 
 func init() { sql.Register(Driver, checked{}) }
+
+// MigratePool runs [cask.DB.Migrate] on a primary pgx pool outside application
+// transactions. The caller owns pool. A failed migration discards its session
+// so that an advisory lock can never follow it back into pool.
+func MigratePool(ctx context.Context, pool *pgxpool.Pool, files fs.FS) error {
+	if pool == nil {
+		return fmt.Errorf("postgres: migration requires a pool: %w", cask.ErrInvalid)
+	}
+	c := &migrationConnector{Connector: stdlib.GetPoolConnector(pool)}
+	adapter := sql.OpenDB(c)
+	// Hold the one session until the result is known. A session discarded
+	// earlier by database/sql (driver.ErrBadConn) must also be closed.
+	adapter.SetMaxOpenConns(1)
+	adapter.SetMaxIdleConns(1)
+	defer adapter.Close()
+	db, err := cask.New(adapter, cask.Config{Dialect: cask.Postgres})
+	if err != nil {
+		return err
+	}
+	err = db.Migrate(ctx, files)
+	c.reuse.Store(err == nil)
+	return err
+}
+
+type migrationConnector struct {
+	driver.Connector
+	reuse atomic.Bool
+}
+
+func (c *migrationConnector) Connect(ctx context.Context) (driver.Conn, error) {
+	conn, err := c.Connector.Connect(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &migrationConn{Conn: conn.(*stdlib.Conn), reuse: &c.reuse}, nil
+}
+
+type migrationConn struct {
+	*stdlib.Conn
+	reuse *atomic.Bool
+}
+
+func (c *migrationConn) Close() error {
+	if !c.reuse.Load() {
+		// stdlib.Conn.Close alone releases even a locked session to pgxpool.
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = c.Conn.Conn().Close(ctx)
+	}
+	return c.Conn.Close()
+}
 
 type checked struct{}
 

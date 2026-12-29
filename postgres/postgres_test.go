@@ -16,13 +16,56 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgproto3"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
+	"github.com/luminyra/cask"
 	"github.com/luminyra/cask/postgres"
 )
+
+func TestMigratePoolInvalidInput(t *testing.T) {
+	ctx := t.Context()
+	if err := postgres.MigratePool(ctx, nil, nil); !errors.Is(err, cask.ErrInvalid) {
+		t.Fatalf("nil pool: %v", err)
+	}
+	pool, err := pgxpool.New(ctx, "postgres://ann@127.0.0.1:1/shop?sslmode=disable")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if err := postgres.MigratePool(ctx, pool, nil); !errors.Is(err, cask.ErrInvalid) {
+		t.Fatalf("nil filesystem: %v", err)
+	}
+}
+
+func TestMigratePoolDiscard(t *testing.T) {
+	// The server returns no row for the lock query. Even though it remains
+	// connected and idle, the session is unsafe to borrow again.
+	s, _ := start(t, nil)
+	ctx := t.Context()
+	pool, err := pgxpool.New(ctx, "postgres://ann:x@"+s.Addr().String()+"/shop?sslmode=disable&pool_max_conns=1&default_query_exec_mode=simple_protocol")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	files := fstest.MapFS{"001_shop.sql": {Data: []byte("CREATE TABLE shop(id bigint)")}}
+	for range 2 {
+		if err := postgres.MigratePool(ctx, pool, files); !errors.Is(err, sql.ErrNoRows) {
+			t.Fatalf("missing lock result: %v", err)
+		}
+	}
+	if got := len(s.seen()); got != 2 {
+		t.Fatalf("got %d sessions, want 2", got)
+	}
+	pool.Close()
+	if err := postgres.MigratePool(ctx, pool, files); err == nil {
+		t.Fatal("migration on a closed pool succeeded")
+	}
+}
 
 // server speaks as much of PostgreSQL's protocol as a pool needs.
 type server struct {
@@ -101,6 +144,8 @@ func (s *server) serve(c net.Conn) {
 	s.sessions = append(s.sessions, v)
 	s.mu.Unlock()
 	b.Send(&pgproto3.AuthenticationOk{})
+	b.Send(&pgproto3.ParameterStatus{Name: "standard_conforming_strings", Value: "on"})
+	b.Send(&pgproto3.ParameterStatus{Name: "client_encoding", Value: "UTF8"})
 	b.Send(&pgproto3.ReadyForQuery{TxStatus: 'I'})
 	if b.Flush() != nil {
 		return
