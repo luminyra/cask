@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [0.8.2, casktest 0.1.1, mysql 0.2.4] - 2026-12-29
+
+Released as `v0.8.2`, `casktest/v0.1.1`, `mysql/v0.2.4`.
+
+### Dependencies
+
+- [`cask`](https://github.com/luminyra/cask/compare/v0.8.1...v0.8.2) updates its Go module dependencies, including `memo v0.9.4`, `resil v0.8.1`, `veto v0.4.1`.
+- [`casktest`](https://github.com/luminyra/cask/compare/casktest/v0.1.0...casktest/v0.1.1) updates its Go module dependencies, including `cask v0.8.1`.
+- [`mysql`](https://github.com/luminyra/cask/compare/mysql/v0.2.3...mysql/v0.2.4) updates its Go module dependencies, including `cask v0.8.1`.
+
 ## [0.8.1, postgres 0.1.0] - 2026-12-27
 
 Released as `v0.8.1`, `postgres/v0.1.0`.
