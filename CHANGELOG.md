@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [postgres 0.2.0] - 2026-12-30
+
+Released as `postgres/v0.2.0`.
+
+### Added
+
+- Run migrations on an existing pgx pool with `MigratePool`. Discard connections if advisory lock cleanup fails.
+
 ## [0.8.2, casktest 0.1.1, mysql 0.2.4] - 2026-12-29
 
 Released as `v0.8.2`, `casktest/v0.1.1`, `mysql/v0.2.4`.
