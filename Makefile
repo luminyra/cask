@@ -2,12 +2,11 @@ GO ?= go
 COVER_MIN ?= 95
 COUNT ?= 10
 MODULES := . mysql postgres caskvet casktest
-# casktest needs a PostgreSQL server, so make integration covers it.
-COVERED := $(filter-out casktest,$(MODULES))
+COVER_TARGETS := $(addprefix cover-,$(MODULES))
 export GOWORK := off
 
 .DEFAULT_GOAL := help
-.PHONY: help fmt fmt-check tidy vet fix test cover check vuln integration bench bench-pg
+.PHONY: help fmt fmt-check tidy vet fix test cover $(COVER_TARGETS) check vuln integration bench bench-pg
 
 help: ## List targets
 	@awk 'BEGIN { FS = ":.*## " } /^[a-z-]+:.*## / { printf "  %-12s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -20,7 +19,8 @@ fmt: ## Format Go files
 	gofmt -w .
 
 fmt-check: ## Check formatting
-	@test -z "$$(gofmt -l .)"
+	@files="$$(gofmt -l .)" || exit 1; \
+	test -z "$$files" || { echo "Run gofmt on:"; echo "$$files"; exit 1; }
 
 TIDY = GOWORK=off $(GO) mod tidy -diff
 
@@ -31,21 +31,27 @@ vet: ## Run static analysis in every module
 	$(call in_modules,$(GO) vet ./...)
 
 fix: ## Fail if go fix would change a file in any module (the CI gate)
-	@status=0; for mod in $$(find . -name go.mod -not -path './.git/*' | sort); do \
-		dir=$$(dirname "$$mod"); out=$$(cd "$$dir" && $(GO) fix -diff ./...) || status=1; \
-		if [ -n "$$out" ]; then printf '%s\n' "$$out"; status=1; fi; \
-	done; exit $$status
+	@test -f go.mod && find . -name go.mod -not -path './.git/*' -exec sh -c ' \
+		status=0; for mod do \
+			dir=$${mod%/*}; out=$$(cd "$$dir" && $(GO) fix -diff ./...) || status=1; \
+			if [ -n "$$out" ]; then printf "%s\n" "$$out"; status=1; fi; \
+		done; exit $$status' sh {} +
 
 test: ## Run tests
 	$(call in_modules,$(GO) test -count=1 ./...)
 
-cover: ## Verify coverage with randomized race tests in each module
+cover: $(COVER_TARGETS) ## Verify coverage with randomized race tests in each module
+
+$(filter-out cover-casktest,$(COVER_TARGETS)): cover-%:
 	@set -eu; tmp=$$(mktemp -d); trap 'rm -r "$$tmp"' EXIT; \
-	for module in $(COVERED); do (cd "$$module" && \
-		pkg=. && if [ "$$module" = "." ]; then pkg=./...; fi && \
-		$(GO) test -race -shuffle=on -count=1 -coverpkg="$$pkg" -coverprofile="$$tmp/cover" ./... && \
-		$(GO) tool cover -func="$$tmp/cover" | awk -v min="$(COVER_MIN)" '/^total:/ { print; exit ($$NF+0 < min) }'); done
-	$(if $(filter casktest,$(MODULES)),cd casktest && $(GO) test -race -shuffle=on -count=1 ./...)
+	cd "$*"; echo "== $*"; \
+	$(GO) test -race -shuffle=on -count=1 -coverpkg=$(if $(filter .,$*),./...,.) -coverprofile="$$tmp/cover" ./...; \
+	$(GO) tool cover -func="$$tmp/cover" > "$$tmp/report"; \
+	awk -v min="$(COVER_MIN)" '/^total:/ { print; ok = ($$NF+0 >= min) } END { exit !ok }' "$$tmp/report"
+
+# casktest needs a PostgreSQL server for coverage, so make integration covers it.
+cover-casktest:
+	cd casktest && $(GO) test -race -shuffle=on -count=1 ./...
 
 vuln: ## Scan for reachable vulnerabilities
 	$(call in_modules,govulncheck ./...)
